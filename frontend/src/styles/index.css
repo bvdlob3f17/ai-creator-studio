@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 245 246 252;
+  --card: 255 255 255;
+  --ink: 22 24 46;
+  --sub: 108 112 140;
+  --line: 233 234 246;
+  --soft: 243 241 255;
+}
+.dark {
+  --bg: 13 14 27;
+  --card: 23 25 45;
+  --ink: 236 237 248;
+  --sub: 148 152 184;
+  --line: 43 46 76;
+  --soft: 34 36 66;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  background-image: radial-gradient(900px 500px at 12% -5%, rgba(109, 94, 245, .10), transparent 60%), radial-gradient(700px 400px at 95% 0%, rgba(255, 77, 94, .06), transparent 60%);
+  background-attachment: fixed;
+  font-size: 14px;
+}
+* { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
+
+@layer components {
+  .card { @apply bg-card rounded-2xl shadow-card border border-line/70; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 h-9 text-[13px] font-medium transition disabled:opacity-50 disabled:cursor-not-allowed select-none whitespace-nowrap; }
+  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-600 shadow-[0_6px_16px_rgba(109,94,245,.28)]; }
+  .btn-soft { @apply btn bg-brand-50 text-brand hover:bg-brand-100 dark:bg-soft dark:hover:bg-soft/70; }
+  .btn-ghost { @apply btn text-sub hover:bg-soft hover:text-ink; }
+  .btn-outline { @apply btn border border-line bg-card text-ink hover:bg-soft; }
+  .btn-coral { @apply btn bg-coral text-white hover:brightness-95; }
+  .btn-danger { @apply btn bg-risk/10 text-risk hover:bg-risk/20; }
+  .input { @apply w-full rounded-xl border border-line bg-card px-3 h-9 text-[13px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 placeholder:text-sub/60; }
+  .textarea { @apply w-full rounded-xl border border-line bg-card px-3 py-2 text-[13px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 resize-y leading-relaxed; }
+  .label { @apply text-[12px] font-medium text-sub mb-1 block; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium; }
+}

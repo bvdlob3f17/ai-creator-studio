@@ -1,0 +1,23 @@
+{
+  "name": "ai-creator-studio-desktop",
+  "version": "1.0.0",
+  "description": "AI Creator Studio Electron Desktop Client (CLI Agent powered)",
+  "main": "main.js",
+  "author": "AI Creator Studio",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --win dir"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.aicreator.studio",
+    "productName": "AI Creator Studio",
+    "directories": { "output": "release" },
+    "files": ["main.js", "preload.js", "icon.png", "icon.ico", "package.json"],
+    "win": { "target": "dir", "icon": "icon.ico", "signAndEditExecutable": false },
+    "electronDownload": { "mirror": "https://npmmirror.com/mirrors/electron/" }
+  }
+}

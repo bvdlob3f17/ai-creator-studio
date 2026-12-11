@@ -1,0 +1,31 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Local SQLite, user data, browser profiles, logs & generated media
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.lnk
+
+# Python & Node build/runtime artifacts
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+desktop/node_modules/
+desktop/release/
+desktop/dist/
+
+# Media & OS files
+*.mp4
+*.mov
+*.mkv
+*.wav
+.DS_Store
+Thumbs.db
