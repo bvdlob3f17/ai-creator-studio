@@ -1,7 +1,7 @@
 # AI Creator Studio —— AI 博主智能内容创作与运营工作台
 
 面向 AI 技术创作者与自媒体团队的端到端智能内容生产平台，覆盖 **全球 AI 情报采集 → 爆款分析与拆解 → 小红书图文创作 → 微信公众号长文排版 → 短视频智能切片剪辑 → 发布辅助与数据分析**。
-
+链接：https://ai-creator-studio-production-1458fc0d.up.railway.app/settings/system
 ---
 
 ## 核心功能模块
