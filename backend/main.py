@@ -70,9 +70,9 @@ async def validation(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": "参数校验失败：" + "; ".join(f"{'.'.join(map(str, e['loc'][1:]))}: {e['msg']}" for e in exc.errors()[:3])}, status_code=422)
 
 
-from backend.api import intelligence, topics, articles, visuals, publishing, dashboard, calendar_analytics, settings, agent, viral, wechat, video_clipper  # noqa: E402
+from backend.api import intelligence, topics, articles, visuals, publishing, dashboard, calendar_analytics, settings, agent, viral, wechat, video_clipper, support  # noqa: E402
 
-for r in (auth.router, dashboard.router, intelligence.router, topics.router, articles.router, visuals.router, publishing.router, settings.router, calendar_analytics.cal, calendar_analytics.ana, agent.router, viral.router, wechat.router, video_clipper.router):
+for r in (auth.router, dashboard.router, intelligence.router, topics.router, articles.router, visuals.router, publishing.router, settings.router, calendar_analytics.cal, calendar_analytics.ana, agent.router, viral.router, wechat.router, video_clipper.router, support.router):
     app.include_router(r)
 
 app.mount("/media/projects", StaticFiles(directory=PROJECTS_DIR), name="media_projects")

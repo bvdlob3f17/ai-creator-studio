@@ -52,7 +52,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .icon-tile, .icon-btn, .nav-item, .enterprise-card, .btn-primary,
-  .auth-ken-burns, .auth-fade-up, .auth-shake, .auth-btn-shimmer::after, .auth-pulse-ring {
+  .auth-ken-burns, .auth-fade-up, .auth-shake, .auth-btn-shimmer::after, .auth-pulse-ring, .support-float {
     transition: none !important;
     animation: none !important;
     transform: none !important;
@@ -101,4 +101,9 @@ body {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
   transform: translateX(-130%) skewX(-20deg);
 }
+@keyframes supportFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+.support-float { animation: supportFloat 3.6s ease-in-out infinite; }
 .auth-btn-shimmer:hover::after { animation: authShimmer 0.85s ease forwards; }

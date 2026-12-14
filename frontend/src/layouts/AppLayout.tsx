@@ -12,6 +12,7 @@ import { useUI } from '../stores/ui'
 import { Card, cn, Spinner, ToastStack } from '../components/ui'
 import TitleBar from '../components/TitleBar'
 import BrandLogo from '../components/BrandLogo'
+import SupportConcierge from '../components/SupportConcierge'
 
 const NAV = [
   { group: '工作台', items: [
@@ -386,6 +387,7 @@ export default function AppLayout() {
           <main className="flex-1 p-6 max-w-[1680px] w-full mx-auto"><Outlet /></main>
         </div>
       </div>
+      <SupportConcierge />
       <ToastStack />
     </div>
   )
