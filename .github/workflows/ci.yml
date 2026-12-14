@@ -32,7 +32,7 @@ jobs:
 
       - name: Run backend test suite
         run: |
-          python -m pytest tests/test_release_auth.py tests/test_support_agent.py tests/test_video_clipper.py tests/test_wechat_creator.py tests/test_llm_json_extract.py tests/test_intelligence_speed.py tests/test_workflow_progress.py tests/test_content_templates.py tests/test_viral_synthesis_and_visuals.py -v
+          python -m pytest tests/test_release_auth.py tests/test_support_agent.py tests/test_tools_hub.py tests/test_knowledge_rag.py tests/test_customer_service.py tests/test_video_clipper.py tests/test_wechat_creator.py tests/test_llm_json_extract.py tests/test_intelligence_speed.py tests/test_workflow_progress.py tests/test_content_templates.py tests/test_viral_synthesis_and_visuals.py -v
 
   frontend-build:
     runs-on: ubuntu-latest

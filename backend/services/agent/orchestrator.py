@@ -65,7 +65,11 @@ def _extract_deliverable(full_text: str) -> dict:
     }
 
 
-def _studio_context(include_intel: bool = True) -> str:
+def _studio_context(include_intel: bool = True, query: str = "") -> str:
+    from backend.models.tables import KnowledgeBase
+    from backend.services.knowledge.retriever import search_knowledge
+    from backend.services.tools.hub import get_active_extensions_context
+
     with session_scope() as db:
         pers = (db.get(AppSetting, "persona").value if db.get(AppSetting, "persona") else {}) or {}
         lines = [
@@ -74,13 +78,24 @@ def _studio_context(include_intel: bool = True) -> str:
             f"受众：{pers.get('audience', '')}；表达风格：{pers.get('tone', '')}",
             f"禁用词汇：{pers.get('banned_words', [])}",
         ]
+        ext_ctx = get_active_extensions_context("agent", db=db)
+        if ext_ctx:
+            lines.append(ext_ctx)
+        kb_ids = [r[0] for r in db.query(KnowledgeBase.id).filter(KnowledgeBase.attach_to_agent == True).all()]  # noqa: E712
         if include_intel:
             hot = db.query(IntelligenceItem).filter(IntelligenceItem.published_at >= now_utc() - timedelta(days=3)).order_by(IntelligenceItem.importance.desc()).limit(6).all()
             if hot:
                 lines.append("\n当前库中最新高价值 AI 情报参考：")
                 for h in hot:
                     lines.append(f"- [{h.category}] {h.title_zh or h.title}（来源：{h.source_name}，重要度 {int(h.importance * 100)}）")
-        return "\n".join(lines)
+
+    if kb_ids and query.strip():
+        hits = search_knowledge(query, kb_ids=kb_ids, top_k=3)
+        if hits:
+            lines.append("\n【知识库 RAG 检索增强参考】")
+            for h in hits:
+                lines.append(f"- 《{h['doc_title']}》({h['modality']}, 相关度 {h['score']:.2f}): {h['content'][:220]}")
+    return "\n".join(lines)
 
 
 def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel: bool = True) -> Iterator[dict]:
@@ -160,7 +175,7 @@ def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel:
                 {"id": "s4", "title": "整理交付产物", "status": "pending", "detail": "", "duration_ms": 0},
             ])
             s1_t0 = time.time()
-            sys_prompt = _studio_context(include_intel=include_intel)
+            sys_prompt = _studio_context(include_intel=include_intel, query=prompt)
             yield update_plan("s1", "done", "上下文已就绪", int((time.time() - s1_t0) * 1000))
 
             s2_t0 = time.time()

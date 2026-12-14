@@ -16,6 +16,9 @@ import AgentWorkspacePage from './pages/agent/AgentWorkspacePage'
 import ViralCasesPage from './pages/viral/ViralCasesPage'
 import WechatEditorPage from './pages/wechat/WechatEditorPage'
 import VideoClipperPage from './pages/video-clipper/VideoClipperPage'
+import ToolsHubPage from './pages/tools/ToolsHubPage'
+import KnowledgeBasePage from './pages/knowledge/KnowledgeBasePage'
+import CustomerServicePage from './pages/customer-service/CustomerServicePage'
 import AuthGate from './components/AuthGate'
 
 export default function App() {
@@ -39,6 +42,9 @@ export default function App() {
         <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="articles" element={<ArticlesPage />} />
         <Route path="assets" element={<AssetsPage />} />
+        <Route path="tools" element={<ToolsHubPage />} />
+        <Route path="knowledge" element={<KnowledgeBasePage />} />
+        <Route path="customer-service" element={<CustomerServicePage />} />
         <Route path="settings" element={<Navigate to="/settings/persona" replace />} />
         <Route path="settings/:tab" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

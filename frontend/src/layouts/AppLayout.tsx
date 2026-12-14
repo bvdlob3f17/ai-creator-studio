@@ -5,7 +5,7 @@ import {
   LayoutDashboard, ListChecks, CalendarDays, Globe2, Flame, Github, Wrench,
   PenSquare, FileText, Scissors, Wand2, FolderOpen, FileEdit, Send, BarChart3,
   Library, UserCircle, Cpu, Database, Settings, ChevronsLeft, ChevronsRight,
-  Search, Bell, Moon, Sun, Plus, Activity, Bot, TrendingUp, LogOut, ShieldCheck, ChevronDown
+  Search, Bell, Moon, Sun, Plus, Activity, Bot, TrendingUp, LogOut, ShieldCheck, ChevronDown, Headphones
 } from 'lucide-react'
 import { api, authStorage, fmtTime, relTime } from '../services/api'
 import { useUI } from '../stores/ui'
@@ -26,7 +26,8 @@ const NAV = [
     { to: '/viral-cases', label: '爆款分析与整合', icon: TrendingUp, tone: 'text-rose-600 bg-rose-100/80 dark:bg-rose-500/20 dark:text-rose-300' },
     { to: '/topics', label: '热点发现', icon: Flame, tone: 'text-amber-600 bg-amber-100/80 dark:bg-amber-500/20 dark:text-amber-300' },
     { to: '/intelligence?source_type=github', label: 'GitHub 开源', icon: Github, tone: 'text-slate-700 bg-slate-200/80 dark:bg-slate-500/20 dark:text-slate-300' },
-    { to: '/intelligence?category=AI应用', label: 'AI 工具库', icon: Wrench, tone: 'text-teal-600 bg-teal-100/80 dark:bg-teal-500/20 dark:text-teal-300' },
+    { to: '/tools', label: 'AI 工具库', icon: Wrench, tone: 'text-teal-600 bg-teal-100/80 dark:bg-teal-500/20 dark:text-teal-300' },
+    { to: '/knowledge', label: '知识库', icon: Database, tone: 'text-indigo-600 bg-indigo-100/80 dark:bg-indigo-500/20 dark:text-indigo-300' },
   ] },
   { group: '内容创作', items: [
     { to: '/editor', label: 'AI 创作中心', icon: PenSquare, tone: 'text-violet-600 bg-violet-100/80 dark:bg-violet-500/20 dark:text-violet-300' },
@@ -38,6 +39,7 @@ const NAV = [
   ] },
   { group: '账号运营', items: [
     { to: '/publishing', label: '发布工作台', icon: Send, tone: 'text-rose-600 bg-rose-100/80 dark:bg-rose-500/20 dark:text-rose-300' },
+    { to: '/customer-service', label: '智能客服', icon: Headphones, tone: 'text-violet-600 bg-violet-100/80 dark:bg-violet-500/20 dark:text-violet-300' },
     { to: '/analytics', label: '运营数据', icon: BarChart3, tone: 'text-sky-600 bg-sky-100/80 dark:bg-sky-500/20 dark:text-sky-300' },
     { to: '/assets', label: '内容资产库', icon: Library, tone: 'text-teal-600 bg-teal-100/80 dark:bg-teal-500/20 dark:text-teal-300' },
   ] },

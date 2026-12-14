@@ -20,7 +20,7 @@ def test_support_config_and_catalog(monkeypatch):
     assert r_cfg.status_code == 200
     d_cfg = r_cfg.json()
     assert d_cfg["assistant"]["short_name"] == "小创助手"
-    assert d_cfg["catalog_count"] == 22
+    assert d_cfg["catalog_count"] == 24
     assert len(d_cfg["prompt_cards"]) == 6
     # Route-relevant card prioritized first
     assert d_cfg["prompt_cards"][0]["route_hint"] == "/video-clipper"
@@ -28,7 +28,7 @@ def test_support_config_and_catalog(monkeypatch):
 
     r_cat = client.get("/api/support/catalog")
     assert r_cat.status_code == 200
-    assert len(r_cat.json()["items"]) == 22
+    assert len(r_cat.json()["items"]) == 24
 
     r_filt = client.get("/api/support/catalog?q=公众号")
     assert r_filt.status_code == 200

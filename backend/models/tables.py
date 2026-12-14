@@ -462,3 +462,144 @@ class RefreshToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+
+class AiExtension(Base):
+    __tablename__ = "ai_extensions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    ext_type: Mapped[str] = mapped_column(String(24), default="mcp")  # mcp|skill|http_tool|ai_tool
+    transport: Mapped[str] = mapped_column(String(24), default="stdio")  # stdio|sse|http|markdown|builtin
+    description: Mapped[str] = mapped_column(Text, default="")
+    command: Mapped[str] = mapped_column(String(256), default="")
+    args_json: Mapped[list] = mapped_column(JSON, default=list)
+    env_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    endpoint_url: Mapped[str] = mapped_column(Text, default="")
+    headers_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    skill_markdown: Mapped[str] = mapped_column(Text, default="")
+    tags_json: Mapped[list] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    attach_to_agent: Mapped[bool] = mapped_column(Boolean, default=True)
+    attach_to_cs: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_test_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_test_msg: Mapped[str] = mapped_column(Text, default="")
+    call_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+class KnowledgeBase(Base):
+    __tablename__ = "knowledge_bases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    embedding_model: Mapped[str] = mapped_column(String(64), default="local-hybrid-384")
+    chunk_size: Mapped[int] = mapped_column(Integer, default=420)
+    chunk_overlap: Mapped[int] = mapped_column(Integer, default=64)
+    attach_to_agent: Mapped[bool] = mapped_column(Boolean, default=True)
+    attach_to_cs: Mapped[bool] = mapped_column(Boolean, default=True)
+    doc_count: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+class KnowledgeDocument(Base):
+    __tablename__ = "knowledge_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kb_id: Mapped[int] = mapped_column(ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    source_type: Mapped[str] = mapped_column(String(24), default="text")  # text|pdf|image|video|url
+    modality: Mapped[str] = mapped_column(String(24), default="text")  # text|image|video
+    source_uri: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    raw_text: Mapped[str] = mapped_column(Text, default="")
+    cleaned_text: Mapped[str] = mapped_column(Text, default="")
+    media_path: Mapped[str] = mapped_column(Text, default="")
+    thumb_path: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    pipeline_stats_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(24), default="indexed")  # indexed|dedup_skipped|failed
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+
+
+class KnowledgeChunk(Base):
+    __tablename__ = "knowledge_chunks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kb_id: Mapped[int] = mapped_column(ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("knowledge_documents.id", ondelete="CASCADE"), index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_hash: Mapped[str] = mapped_column(String(64), index=True)
+    content: Mapped[str] = mapped_column(Text)
+    modality: Mapped[str] = mapped_column(String(24), default="text")
+    media_path: Mapped[str] = mapped_column(Text, default="")
+    thumb_path: Mapped[str] = mapped_column(Text, default="")
+    timestamp_label: Mapped[str] = mapped_column(String(32), default="")
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    embedding_json: Mapped[list] = mapped_column(JSON, default=list)
+    token_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+
+
+class CsChannel(Base):
+    __tablename__ = "cs_channels"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), unique=True, index=True)  # xiaohongshu|douyin|xianyu|wechat|webhook
+    name: Mapped[str] = mapped_column(String(80))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    auto_reply: Mapped[bool] = mapped_column(Boolean, default=True)
+    confidence_threshold: Mapped[float] = mapped_column(Float, default=0.22)
+    kb_ids_json: Mapped[list] = mapped_column(JSON, default=list)
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    handoff_keywords_json: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+class CsConversation(Base):
+    __tablename__ = "cs_conversations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), default="web_sandbox", index=True)
+    external_user_id: Mapped[str] = mapped_column(String(80), default="")
+    customer_name: Mapped[str] = mapped_column(String(80), default="访客用户")
+    status: Mapped[str] = mapped_column(String(24), default="ai_active")  # ai_active|handoff_human|closed
+    last_message: Mapped[str] = mapped_column(Text, default="")
+    last_confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    kb_ids_json: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+class CsMessage(Base):
+    __tablename__ = "cs_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("cs_conversations.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(24), default="customer")  # customer|assistant|human_agent
+    content: Mapped[str] = mapped_column(Text, default="")
+    media_type: Mapped[str] = mapped_column(String(24), default="text")  # text|image|video|mixed
+    media_urls_json: Mapped[list] = mapped_column(JSON, default=list)
+    citations_json: Mapped[list] = mapped_column(JSON, default=list)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    handoff_triggered: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+
+
+class CsEvalRun(Base):
+    __tablename__ = "cs_eval_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), default="多模态智能客服基准评测")
+    kb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_cases: Mapped[int] = mapped_column(Integer, default=0)
+    overall_score: Mapped[float] = mapped_column(Float, default=0.0)
+    recall_at_k: Mapped[float] = mapped_column(Float, default=0.0)
+    mrr: Mapped[float] = mapped_column(Float, default=0.0)
+    multimodal_hit_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    keyword_accuracy: Mapped[float] = mapped_column(Float, default=0.0)
+    refusal_accuracy: Mapped[float] = mapped_column(Float, default=0.0)
+    p50_ms: Mapped[int] = mapped_column(Integer, default=0)
+    p95_ms: Mapped[int] = mapped_column(Integer, default=0)
+    results_json: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+
