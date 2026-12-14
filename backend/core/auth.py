@@ -1,29 +1,45 @@
-"""Enterprise JWT (HS256) user authentication, registration, refresh, and profile API."""
+"""Enterprise JWT (HS256) user authentication, Argon2id hashing, refresh rotation, and session management."""
 from __future__ import annotations
 import hashlib
 import hmac
 import os
 import re
 import secrets
+import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import or_
+from sqlalchemy.orm import Session
 
 from backend.core.config import now_utc, to_bj_iso
 from backend.database.session import session_scope
-from backend.models.tables import AppSetting, User
+from backend.models.tables import AppSetting, RefreshToken, User
 
 ACCESS_COOKIE = "acs_access_token"
 REFRESH_COOKIE = "acs_refresh_token"
-ACCESS_TTL_SEC = 7200       # 2 hours
-REFRESH_TTL_SEC = 86400 * 14  # 14 days
+ACCESS_TTL_SEC = 7200          # 2 hours
+REFRESH_TTL_SEC = 86400 * 14   # 14 days
 _JWT_ALG = "HS256"
 _CACHED_SECRET: str = ""
+_SECRET_LOCK = threading.Lock()
 _AVATAR_PALETTE = ("#6D5EF5", "#4F46E5", "#7C3AED", "#EC4899", "#0EA5E9", "#10B981")
+
+_ARGON2 = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
+
+# Sliding-window brute-force protection: 5 failures in 300s -> 60s lockout
+_MAX_FAILS = 5
+_WINDOW_SEC = 300.0
+_LOCKOUT_SEC = 60.0
+_RATE_LOCK = threading.Lock()
+_LOGIN_FAILS: dict[str, list[float]] = {}
+_LOCKED_UNTIL: dict[str, float] = {}
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -40,14 +56,15 @@ def _allow_public_register() -> bool:
     return val not in ("0", "false", "no", "off")
 
 
-def _get_jwt_secret() -> str:
+def ensure_jwt_secret(db: Session) -> str:
+    """Resolve and persist the JWT signing secret using the caller's active DB session (no nested session)."""
     global _CACHED_SECRET
     env_sec = os.environ.get("JWT_SECRET_KEY", "").strip()
     if env_sec:
         return env_sec
-    if _CACHED_SECRET:
-        return _CACHED_SECRET
-    with session_scope() as db:
+    with _SECRET_LOCK:
+        if _CACHED_SECRET:
+            return _CACHED_SECRET
         row = db.get(AppSetting, "jwt_secret")
         if row and isinstance(row.value, dict) and row.value.get("secret"):
             _CACHED_SECRET = str(row.value["secret"])
@@ -57,17 +74,37 @@ def _get_jwt_secret() -> str:
             db.add(AppSetting(key="jwt_secret", value={"secret": sec}))
         else:
             row.value = {"secret": sec}
+        db.flush()
         _CACHED_SECRET = sec
         return sec
 
 
+def _get_jwt_secret(db: Session | None = None) -> str:
+    env_sec = os.environ.get("JWT_SECRET_KEY", "").strip()
+    if env_sec:
+        return env_sec
+    if _CACHED_SECRET:
+        return _CACHED_SECRET
+    if db is not None:
+        return ensure_jwt_secret(db)
+    with session_scope() as s:
+        return ensure_jwt_secret(s)
+
+
 def hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 260_000)
-    return f"pbkdf2_sha256$260000${salt}${dk.hex()}"
+    return _ARGON2.hash(password)
 
 
 def verify_password_hash(password: str, stored: str) -> bool:
+    if not stored:
+        return False
+    if stored.startswith("$argon2"):
+        try:
+            return _ARGON2.verify(stored, password)
+        except (VerifyMismatchError, InvalidHashError):
+            return False
+        except Exception:
+            return False
     try:
         scheme, iters_s, salt, digest_hex = stored.split("$", 3)
         if scheme != "pbkdf2_sha256":
@@ -76,6 +113,63 @@ def verify_password_hash(password: str, stored: str) -> bool:
         return hmac.compare_digest(dk.hex(), digest_hex)
     except Exception:
         return False
+
+
+def password_needs_rehash(stored: str) -> bool:
+    if not stored or not stored.startswith("$argon2"):
+        return True
+    try:
+        return _ARGON2.check_needs_rehash(stored)
+    except Exception:
+        return True
+
+
+def _hash_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _client_ip(request: Request | None) -> str:
+    if not request:
+        return ""
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if fwd:
+        return fwd[:64]
+    return (request.client.host if request.client else "")[:64]
+
+
+def reset_rate_limiter() -> None:
+    with _RATE_LOCK:
+        _LOGIN_FAILS.clear()
+        _LOCKED_UNTIL.clear()
+
+
+def _check_rate_limit(key: str) -> None:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        until = _LOCKED_UNTIL.get(key, 0.0)
+        if until > now:
+            remain = max(1, int(until - now) + 1)
+            raise HTTPException(429, f"连续登录失败次数过多，请在 {remain} 秒后重试")
+        if until:
+            _LOCKED_UNTIL.pop(key, None)
+
+
+def _record_login_failure(key: str) -> None:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        hits = [t for t in _LOGIN_FAILS.get(key, []) if now - t <= _WINDOW_SEC]
+        hits.append(now)
+        if len(hits) >= _MAX_FAILS:
+            _LOCKED_UNTIL[key] = now + _LOCKOUT_SEC
+            _LOGIN_FAILS.pop(key, None)
+        else:
+            _LOGIN_FAILS[key] = hits
+
+
+def _clear_login_failures(key: str) -> None:
+    with _RATE_LOCK:
+        _LOGIN_FAILS.pop(key, None)
+        _LOCKED_UNTIL.pop(key, None)
 
 
 def _user_dict(u: User) -> dict:
@@ -92,32 +186,48 @@ def _user_dict(u: User) -> dict:
     }
 
 
-def create_access_token(user: User) -> str:
+def create_access_token(user: User, secret: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user.id),
         "username": user.username,
         "role": user.role,
+        "tv": int(user.token_version or 1),
         "type": "access",
         "jti": uuid.uuid4().hex,
         "iat": now,
         "exp": now + timedelta(seconds=ACCESS_TTL_SEC),
     }
-    return jwt.encode(payload, _get_jwt_secret(), algorithm=_JWT_ALG)
+    return jwt.encode(payload, secret or _get_jwt_secret(), algorithm=_JWT_ALG)
 
 
-def create_refresh_token(user: User) -> str:
+def create_refresh_token(user: User, secret: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user.id),
         "username": user.username,
         "role": user.role,
+        "tv": int(user.token_version or 1),
         "type": "refresh",
         "jti": uuid.uuid4().hex,
         "iat": now,
         "exp": now + timedelta(seconds=REFRESH_TTL_SEC),
     }
-    return jwt.encode(payload, _get_jwt_secret(), algorithm=_JWT_ALG)
+    return jwt.encode(payload, secret or _get_jwt_secret(), algorithm=_JWT_ALG)
+
+
+def _record_refresh_token(db: Session, user_id: int, raw_token: str, request: Request | None) -> RefreshToken:
+    ua = ((request.headers.get("user-agent") if request else "") or "")[:256]
+    row = RefreshToken(
+        user_id=user_id,
+        token_hash=_hash_token(raw_token),
+        user_agent=ua,
+        ip_addr=_client_ip(request),
+        revoked=False,
+        expires_at=now_utc() + timedelta(seconds=REFRESH_TTL_SEC),
+    )
+    db.add(row)
+    return row
 
 
 def decode_jwt(token: str, expected_type: str = "access") -> dict | None:
@@ -146,16 +256,24 @@ def get_request_user(request: Request) -> dict | None:
         return None
     try:
         uid = int(claims.get("sub", 0))
+        tv = int(claims.get("tv", 1))
     except Exception:
         return None
     with session_scope() as db:
         u = db.get(User, uid)
         if not u or not u.is_active:
             return None
+        if tv != int(u.token_version or 1):
+            return None
         return _user_dict(u)
 
 
-def _set_auth_cookies(response: Response, access_token: str, refresh_token: str | None = None) -> None:
+def _set_auth_cookies(
+    response: Response,
+    access_token: str,
+    refresh_token: str | None = None,
+    remember_me: bool = True,
+) -> None:
     response.set_cookie(
         key=ACCESS_COOKIE,
         value=access_token,
@@ -165,14 +283,16 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str 
         path="/",
     )
     if refresh_token is not None:
-        response.set_cookie(
-            key=REFRESH_COOKIE,
-            value=refresh_token,
-            httponly=True,
-            samesite="lax",
-            max_age=REFRESH_TTL_SEC,
-            path="/",
-        )
+        kwargs: dict = {
+            "key": REFRESH_COOKIE,
+            "value": refresh_token,
+            "httponly": True,
+            "samesite": "lax",
+            "path": "/",
+        }
+        if remember_me:
+            kwargs["max_age"] = REFRESH_TTL_SEC
+        response.set_cookie(**kwargs)
 
 
 @router.get("/status")
@@ -195,10 +315,11 @@ class RegisterReq(BaseModel):
     email: str
     password: str
     display_name: str = ""
+    remember_me: bool = True
 
 
 @router.post("/register")
-def register(req: RegisterReq, response: Response):
+def register(req: RegisterReq, request: Request, response: Response):
     uname = (req.username or "").strip()
     email = (req.email or "").strip().lower()
     pwd = req.password or ""
@@ -219,6 +340,7 @@ def register(req: RegisterReq, response: Response):
         if exists:
             raise HTTPException(409, "用户名或邮箱已被注册")
 
+        secret = ensure_jwt_secret(db)
         role = "admin" if total_users == 0 else "member"
         color = _AVATAR_PALETTE[total_users % len(_AVATAR_PALETTE)]
         u = User(
@@ -229,15 +351,17 @@ def register(req: RegisterReq, response: Response):
             password_hash=hash_password(pwd),
             role=role,
             is_active=True,
+            token_version=1,
             last_login_at=now_utc(),
         )
         db.add(u)
         db.flush()
         ud = _user_dict(u)
-        acc = create_access_token(u)
-        ref = create_refresh_token(u)
+        acc = create_access_token(u, secret=secret)
+        ref = create_refresh_token(u, secret=secret)
+        _record_refresh_token(db, u.id, ref, request)
 
-    _set_auth_cookies(response, acc, ref)
+    _set_auth_cookies(response, acc, ref, remember_me=req.remember_me)
     return {
         "ok": True,
         "access_token": acc,
@@ -251,28 +375,39 @@ def register(req: RegisterReq, response: Response):
 class LoginReq(BaseModel):
     account: str = ""
     password: str = ""
+    remember_me: bool = True
 
 
 @router.post("/login")
-def login(req: LoginReq, response: Response):
+def login(req: LoginReq, request: Request, response: Response):
     acct = (req.account or "").strip()
     pwd = req.password or ""
     if not acct or not pwd:
         raise HTTPException(422, "请输入账号与密码")
 
+    rate_key = f"{_client_ip(request)}:{acct.lower()}"
+    _check_rate_limit(rate_key)
+
     with session_scope() as db:
         u = db.query(User).filter(or_(User.username == acct, User.email == acct.lower())).first()
         if not u or not verify_password_hash(pwd, u.password_hash):
+            _record_login_failure(rate_key)
             raise HTTPException(401, "账号或密码错误")
         if not u.is_active:
             raise HTTPException(403, "该账号已被停用")
+
+        _clear_login_failures(rate_key)
+        if password_needs_rehash(u.password_hash):
+            u.password_hash = hash_password(pwd)
         u.last_login_at = now_utc()
+        secret = ensure_jwt_secret(db)
         db.flush()
         ud = _user_dict(u)
-        acc = create_access_token(u)
-        ref = create_refresh_token(u)
+        acc = create_access_token(u, secret=secret)
+        ref = create_refresh_token(u, secret=secret)
+        _record_refresh_token(db, u.id, ref, request)
 
-    _set_auth_cookies(response, acc, ref)
+    _set_auth_cookies(response, acc, ref, remember_me=req.remember_me)
     return {
         "ok": True,
         "access_token": acc,
@@ -293,18 +428,35 @@ def refresh(request: Request, response: Response, req: RefreshReq | None = None)
     claims = decode_jwt(tok, expected_type="refresh")
     if not claims:
         raise HTTPException(401, "登录凭证已过期，请重新登录")
-    uid = int(claims.get("sub", 0))
+    try:
+        uid = int(claims.get("sub", 0))
+        tv = int(claims.get("tv", 1))
+    except Exception:
+        raise HTTPException(401, "登录凭证无效")
+
+    tok_hash = _hash_token(tok)
     with session_scope() as db:
         u = db.get(User, uid)
-        if not u or not u.is_active:
-            raise HTTPException(401, "用户不存在或已停用")
-        ud = _user_dict(u)
-        acc = create_access_token(u)
+        if not u or not u.is_active or tv != int(u.token_version or 1):
+            raise HTTPException(401, "登录凭证已失效，请重新登录")
 
-    _set_auth_cookies(response, acc)
+        rt_row = db.query(RefreshToken).filter(RefreshToken.token_hash == tok_hash).first()
+        if not rt_row or rt_row.user_id != u.id or rt_row.revoked or rt_row.expires_at <= now_utc():
+            raise HTTPException(401, "登录凭证已失效，请重新登录")
+
+        rt_row.revoked = True
+        rt_row.last_used_at = now_utc()
+        secret = ensure_jwt_secret(db)
+        ud = _user_dict(u)
+        acc = create_access_token(u, secret=secret)
+        new_ref = create_refresh_token(u, secret=secret)
+        _record_refresh_token(db, u.id, new_ref, request)
+
+    _set_auth_cookies(response, acc, new_ref)
     return {
         "ok": True,
         "access_token": acc,
+        "refresh_token": new_ref,
         "token_type": "bearer",
         "expires_in": ACCESS_TTL_SEC,
         "user": ud,
@@ -327,11 +479,13 @@ class UpdateMeReq(BaseModel):
 
 
 @router.patch("/me")
-def update_me(request: Request, req: UpdateMeReq):
+def update_me(request: Request, response: Response, req: UpdateMeReq):
     user = get_request_user(request)
     if not user:
         raise HTTPException(401, "未认证，请先登录")
 
+    new_acc = None
+    new_ref = None
     with session_scope() as db:
         u = db.get(User, user["id"])
         if not u:
@@ -354,12 +508,82 @@ def update_me(request: Request, req: UpdateMeReq):
             if len(req.new_password) < 6:
                 raise HTTPException(422, "新密码长度至少需要 6 位")
             u.password_hash = hash_password(req.new_password)
+            u.token_version = int(u.token_version or 1) + 1
+            db.query(RefreshToken).filter(
+                RefreshToken.user_id == u.id, RefreshToken.revoked == False  # noqa: E712
+            ).update({"revoked": True})
+            secret = ensure_jwt_secret(db)
+            new_acc = create_access_token(u, secret=secret)
+            new_ref = create_refresh_token(u, secret=secret)
+            _record_refresh_token(db, u.id, new_ref, request)
         db.flush()
-        return _user_dict(u)
+        ud = _user_dict(u)
+
+    if new_acc and new_ref:
+        _set_auth_cookies(response, new_acc, new_ref)
+        return {**ud, "access_token": new_acc, "refresh_token": new_ref}
+    return ud
+
+
+@router.get("/sessions")
+def list_sessions(request: Request):
+    user = get_request_user(request)
+    if not user:
+        raise HTTPException(401, "未认证，请先登录")
+    cur_hash = _hash_token(request.cookies.get(REFRESH_COOKIE) or "") if request.cookies.get(REFRESH_COOKIE) else ""
+    with session_scope() as db:
+        rows = (
+            db.query(RefreshToken)
+            .filter(
+                RefreshToken.user_id == user["id"],
+                RefreshToken.revoked == False,  # noqa: E712
+                RefreshToken.expires_at > now_utc(),
+            )
+            .order_by(RefreshToken.created_at.desc())
+            .all()
+        )
+        return [
+            {
+                "id": r.id,
+                "user_agent": r.user_agent,
+                "ip_addr": r.ip_addr,
+                "created_at": to_bj_iso(r.created_at),
+                "last_used_at": to_bj_iso(r.last_used_at),
+                "expires_at": to_bj_iso(r.expires_at),
+                "is_current": bool(cur_hash and r.token_hash == cur_hash),
+            }
+            for r in rows
+        ]
+
+
+@router.post("/logout-all")
+def logout_all(request: Request, response: Response):
+    user = get_request_user(request)
+    if not user:
+        raise HTTPException(401, "未认证，请先登录")
+    with session_scope() as db:
+        u = db.get(User, user["id"])
+        if u:
+            u.token_version = int(u.token_version or 1) + 1
+        revoked_count = (
+            db.query(RefreshToken)
+            .filter(RefreshToken.user_id == user["id"], RefreshToken.revoked == False)  # noqa: E712
+            .update({"revoked": True})
+        )
+    response.delete_cookie(key=ACCESS_COOKIE, path="/")
+    response.delete_cookie(key=REFRESH_COOKIE, path="/")
+    return {"ok": True, "revoked_count": revoked_count}
 
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response, req: RefreshReq | None = None):
+    tok = ((req.refresh_token if req else "") or "").strip() or (request.cookies.get(REFRESH_COOKIE) or "").strip()
+    if tok:
+        tok_hash = _hash_token(tok)
+        with session_scope() as db:
+            rt_row = db.query(RefreshToken).filter(RefreshToken.token_hash == tok_hash).first()
+            if rt_row:
+                rt_row.revoked = True
     response.delete_cookie(key=ACCESS_COOKIE, path="/")
     response.delete_cookie(key=REFRESH_COOKIE, path="/")
     return {"ok": True}

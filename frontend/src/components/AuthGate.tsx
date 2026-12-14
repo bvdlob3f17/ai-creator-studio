@@ -30,6 +30,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [password, setPassword] = useState('')
   const [confirmPwd, setConfirmPwd] = useState('')
   const [showPwd, setShowPwd] = useState(false)
+  const [rememberMe, setRememberMe] = useState(true)
   const [err, setErr] = useState('')
   const [errKey, setErrKey] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -91,8 +92,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     setBusy(true)
     setErr('')
     try {
-      const res = await api.post('/api/auth/login', { account: account.trim(), password })
-      if (res.access_token) authStorage.setTokens(res.access_token, res.refresh_token)
+      const res = await api.post('/api/auth/login', { account: account.trim(), password, remember_me: rememberMe })
+      if (res.access_token) authStorage.setTokens(res.access_token, res.refresh_token, rememberMe)
       await celebrateAndEnter()
     } catch (ex: any) {
       triggerError(ex.message || '账号或密码错误')
@@ -103,6 +104,20 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
+    const uname = username.trim()
+    const em = email.trim()
+    if (!/^[A-Za-z0-9_.\-\u4e00-\u9fa5]{3,32}$/.test(uname)) {
+      triggerError('用户名需为 3-32 位字母、数字、下划线或中文（不能含空格）')
+      return
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) {
+      triggerError('请输入有效的邮箱地址')
+      return
+    }
+    if (password.length < 6) {
+      triggerError('密码长度至少需要 6 位')
+      return
+    }
     if (password !== confirmPwd) {
       triggerError('两次输入的密码不一致')
       return
@@ -111,12 +126,13 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     setErr('')
     try {
       const res = await api.post('/api/auth/register', {
-        username: username.trim(),
-        email: email.trim(),
-        display_name: displayName.trim() || username.trim(),
+        username: uname,
+        email: em,
+        display_name: displayName.trim() || uname,
         password,
+        remember_me: true,
       })
-      if (res.access_token) authStorage.setTokens(res.access_token, res.refresh_token)
+      if (res.access_token) authStorage.setTokens(res.access_token, res.refresh_token, true)
       await celebrateAndEnter()
     } catch (ex: any) {
       triggerError(ex.message || '注册失败')
@@ -216,7 +232,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-2 text-[11px] text-white/50 pt-1">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>JWT HS256 签名鉴权 · PBKDF2-SHA256 加密存储 · 本地数据隔离</span>
+              <span>JWT HS256 签名鉴权 · Argon2id 加密存储 · Refresh 轮换防护</span>
             </div>
           </div>
         </div>
@@ -314,6 +330,19 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
                       {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[12px] text-white/65">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none hover:text-white transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-white/20 bg-white/10 accent-indigo-500"
+                    />
+                    <span>保持登录 14 天</span>
+                  </label>
+                  <span className="text-[11px] text-white/40">防爆破保护已启用</span>
                 </div>
 
                 {err && (
@@ -415,6 +444,19 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
                     </div>
                   </div>
                 )}
+
+                <div className="flex items-center justify-between text-[12px] text-white/65">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none hover:text-white transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-white/20 bg-white/10 accent-indigo-500"
+                    />
+                    <span>保持登录 14 天</span>
+                  </label>
+                  <span className="text-[11px] text-white/40">防爆破保护已启用</span>
+                </div>
 
                 {err && (
                   <div key={errKey} className="auth-shake rounded-xl bg-rose-500/15 border border-rose-500/35 px-3.5 py-2.5 text-[12px] text-rose-200">

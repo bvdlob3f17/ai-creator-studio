@@ -2,15 +2,27 @@ const ACCESS_KEY = 'acs_access_token'
 const REFRESH_KEY = 'acs_refresh_token'
 
 export const authStorage = {
-  getToken: () => localStorage.getItem(ACCESS_KEY) || '',
-  getRefresh: () => localStorage.getItem(REFRESH_KEY) || '',
-  setTokens: (access: string, refresh?: string) => {
-    if (access) localStorage.setItem(ACCESS_KEY, access)
-    if (refresh) localStorage.setItem(REFRESH_KEY, refresh)
+  getToken: () => localStorage.getItem(ACCESS_KEY) || sessionStorage.getItem(ACCESS_KEY) || '',
+  getRefresh: () => localStorage.getItem(REFRESH_KEY) || sessionStorage.getItem(REFRESH_KEY) || '',
+  isPersistent: () => Boolean(localStorage.getItem(REFRESH_KEY) || localStorage.getItem(ACCESS_KEY)),
+  setTokens: (access: string, refresh?: string, remember?: boolean) => {
+    const useLocal = remember ?? (Boolean(localStorage.getItem(REFRESH_KEY) || localStorage.getItem(ACCESS_KEY)) || !sessionStorage.getItem(ACCESS_KEY))
+    const target = useLocal ? localStorage : sessionStorage
+    const other = useLocal ? sessionStorage : localStorage
+    if (access) {
+      target.setItem(ACCESS_KEY, access)
+      other.removeItem(ACCESS_KEY)
+    }
+    if (refresh) {
+      target.setItem(REFRESH_KEY, refresh)
+      other.removeItem(REFRESH_KEY)
+    }
   },
   clear: () => {
     localStorage.removeItem(ACCESS_KEY)
     localStorage.removeItem(REFRESH_KEY)
+    sessionStorage.removeItem(ACCESS_KEY)
+    sessionStorage.removeItem(REFRESH_KEY)
   },
 }
 
@@ -33,7 +45,7 @@ async function tryRefreshToken(): Promise<boolean> {
       })
       if (!res.ok) return false
       const j = await res.json()
-      if (j.access_token) authStorage.setTokens(j.access_token)
+      if (j.access_token) authStorage.setTokens(j.access_token, j.refresh_token, authStorage.isPersistent())
       return true
     } catch {
       return false

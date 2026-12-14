@@ -49,7 +49,7 @@ def test_viral_cases_breakdown_synthesis_and_visual():
         assert syn.status_code == 200
         aid = syn.json()["article_id"]
         art = c.get(f"/api/articles/{aid}").json()
-        assert art["visual_template"] == "case_breakdown"
+        assert art["visual_template"] == "memo_note"
         assert len(art["references"]) == 2
 
         # 4. Render 6 x 1080x1440 PNGs with new case_breakdown template

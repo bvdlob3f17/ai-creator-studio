@@ -7,7 +7,7 @@ import {
   Library, UserCircle, Cpu, Database, Settings, ChevronsLeft, ChevronsRight,
   Search, Bell, Moon, Sun, Plus, Activity, Bot, TrendingUp, LogOut, ShieldCheck, ChevronDown
 } from 'lucide-react'
-import { api, authStorage, relTime } from '../services/api'
+import { api, authStorage, fmtTime, relTime } from '../services/api'
 import { useUI } from '../stores/ui'
 import { Card, cn, Spinner, ToastStack } from '../components/ui'
 import TitleBar from '../components/TitleBar'
@@ -174,7 +174,14 @@ function UserMenu({ user, persona }: { user: any; persona: any }) {
   const [curPwd, setCurPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [busy, setBusy] = useState(false)
+  const [logoutAllBusy, setLogoutAllBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+
+  const { data: sessions = [], refetch: refetchSessions } = useQuery({
+    queryKey: ['auth-sessions'],
+    queryFn: () => api.get('/api/auth/sessions'),
+    enabled: secOpen && Boolean(user),
+  })
 
   useEffect(() => {
     const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
@@ -195,13 +202,17 @@ function UserMenu({ user, persona }: { user: any; persona: any }) {
     e.preventDefault()
     setBusy(true)
     try {
-      await api.patch('/api/auth/me', {
+      const res = await api.patch('/api/auth/me', {
         display_name: dname,
         email,
         current_password: curPwd || undefined,
         new_password: newPwd || undefined,
       })
+      if (res?.access_token) {
+        authStorage.setTokens(res.access_token, res.refresh_token)
+      }
       await qc.invalidateQueries({ queryKey: ['auth-status'] })
+      if (secOpen) refetchSessions()
       setSecOpen(false)
       toast('账号信息已更新', 'ok')
     } catch (ex: any) {
@@ -215,6 +226,21 @@ function UserMenu({ user, persona }: { user: any; persona: any }) {
     await api.post('/api/auth/logout', {})
     authStorage.clear()
     await qc.invalidateQueries({ queryKey: ['auth-status'] })
+  }
+
+  const doLogoutAll = async () => {
+    setLogoutAllBusy(true)
+    try {
+      await api.post('/api/auth/logout-all', {})
+      authStorage.clear()
+      setSecOpen(false)
+      await qc.invalidateQueries({ queryKey: ['auth-status'] })
+      toast('已下线全部登录设备', 'ok')
+    } catch (ex: any) {
+      toast(ex.message || '操作失败', 'err')
+    } finally {
+      setLogoutAllBusy(false)
+    }
   }
 
   const label = user?.display_name || persona?.name || 'AI 创作者'
@@ -282,10 +308,35 @@ function UserMenu({ user, persona }: { user: any; persona: any }) {
                 <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
               <div className="pt-2 border-t border-line/70 space-y-2.5">
-                <div className="text-[12px] text-sub">修改密码（不修改请留空）</div>
+                <div className="text-[12px] text-sub">修改密码（不修改请留空，修改后其他设备将自动下线）</div>
                 <input type="password" className="input" value={curPwd} onChange={(e) => setCurPwd(e.target.value)} placeholder="当前密码" />
                 <input type="password" className="input" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} placeholder="新密码（至少 6 位）" />
               </div>
+              {user && (
+                <div className="pt-2 border-t border-line/70 space-y-2">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="text-sub">活跃登录会话（{(sessions as any[]).length}）</span>
+                    <button
+                      type="button"
+                      disabled={logoutAllBusy}
+                      onClick={doLogoutAll}
+                      className="text-risk hover:underline disabled:opacity-50"
+                    >
+                      {logoutAllBusy ? '处理中…' : '下线全部设备'}
+                    </button>
+                  </div>
+                  <div className="max-h-24 overflow-y-auto space-y-1 text-[11px] text-sub">
+                    {(sessions as any[]).slice(0, 4).map((s: any) => (
+                      <div key={s.id} className="flex items-center justify-between px-2 py-1 rounded bg-soft/60">
+                        <span className="truncate max-w-[230px]">
+                          {s.is_current ? '当前设备 · ' : ''}{s.ip_addr || '127.0.0.1'} · {(s.user_agent || 'Browser').slice(0, 28)}
+                        </span>
+                        <span className="shrink-0 ml-2">{fmtTime(s.last_used_at || s.created_at)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" className="btn-ghost" onClick={() => setSecOpen(false)}>取消</button>
                 <button type="submit" disabled={busy} className="btn-primary">

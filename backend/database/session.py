@@ -70,10 +70,16 @@ def _migrate_columns() -> None:
                 if col_name not in vc_cols:
                     conn.exec_driver_sql(f"ALTER TABLE video_clips ADD COLUMN {col_name} {col_def}")
 
+        user_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+        if user_cols and "token_version" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1")
+
 
 def init_db() -> None:
     from backend.database.seed import seed_defaults
+    from backend.core.auth import ensure_jwt_secret
     Base.metadata.create_all(engine)
     _migrate_columns()
     with session_scope() as db:
         seed_defaults(db)
+        ensure_jwt_secret(db)
