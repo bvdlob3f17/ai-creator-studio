@@ -583,6 +583,9 @@ class CsMessage(Base):
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     handoff_triggered: Mapped[bool] = mapped_column(Boolean, default=False)
+    llm_model: Mapped[str] = mapped_column(String(80), default="")
+    reply_source: Mapped[str] = mapped_column(String(32), default="")  # llm_rag|llm_chat|rag_kb_fallback|kb_media_dispatch|handoff
+    intent: Mapped[str] = mapped_column(String(32), default="")  # greeting|product_qa|after_sales|handoff|out_of_scope
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
 
 

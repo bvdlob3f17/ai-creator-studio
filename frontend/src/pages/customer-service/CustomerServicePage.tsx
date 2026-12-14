@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Headphones, Send, Upload, Plus, Globe2, Award, Play, CheckCircle2,
-  AlertTriangle, Copy, Database, Video, Image as ImageIcon, UserCheck, MessageSquare,
+  AlertTriangle, Copy, Database, Image as ImageIcon, UserCheck, MessageSquare,
+  Bot, Sparkles, X, ZoomIn,
 } from 'lucide-react'
 import { api, relTime } from '../../services/api'
 import { useUI } from '../../stores/ui'
-import { Badge, Card, Empty, Loading, Spinner, Tabs, cn } from '../../components/ui'
+import { Badge, Card, Empty, Spinner, Tabs, cn } from '../../components/ui'
 
 const PLATFORM_LABELS: Record<string, string> = {
   web_sandbox: '本地模拟台',
@@ -17,10 +18,27 @@ const PLATFORM_LABELS: Record<string, string> = {
   webhook: 'Webhook',
 }
 
+const QUICK_TEST_PROMPTS = [
+  { label: '你好', text: '你好' },
+  { label: '产品多少钱？发下价格图', text: '产品多少钱？请把价格表图片发我看下' },
+  { label: '麦克风红灯亮怎么办', text: '声卡麦克风红灯一直亮着怎么办？发图解' },
+  { label: '导出剪映草稿视频教程', text: '有导出剪映草稿的操作教程视频吗？' },
+  { label: '投诉转人工', text: '我要投诉并申请退款，请转人工客服' },
+]
+
+function sourceBadgeInfo(m: any): { label: string; tone: 'brand' | 'ok' | 'blue' | 'warn' | 'gray' } {
+  if (m.reply_source === 'llm_rag') return { label: `${m.llm_model || 'LLM'} · RAG 增强`, tone: 'brand' }
+  if (m.reply_source === 'llm_chat') return { label: `${m.llm_model || 'LLM'} · 智能接待`, tone: 'ok' }
+  if (m.reply_source === 'kb_media_dispatch') return { label: m.media_type === 'video' ? '视频直发' : '图片直发', tone: 'blue' }
+  if (m.reply_source === 'handoff') return { label: '人工接管', tone: 'warn' }
+  return { label: '知识库检索', tone: 'gray' }
+}
+
 export default function CustomerServicePage() {
   const qc = useQueryClient()
   const { toast } = useUI()
   const fileRef = useRef<HTMLInputElement>(null)
+  const msgEndRef = useRef<HTMLDivElement>(null)
 
   const [tab, setTab] = useState<'desk' | 'channels' | 'eval'>('desk')
   const [selectedCid, setSelectedCid] = useState<number | null>(null)
@@ -28,7 +46,15 @@ export default function CustomerServicePage() {
   const [input, setInput] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<{ url: string; filename: string }[]>([])
   const [sending, setSending] = useState(false)
+  const [seedingKb, setSeedingKb] = useState(false)
   const [runningEval, setRunningEval] = useState(false)
+  const [selectedLlmId, setSelectedLlmId] = useState<number | ''>('')
+  const [lightboxUrl, setLightboxUrl] = useState('')
+
+  const { data: llmRes, isLoading: llmLoading } = useQuery({
+    queryKey: ['cs-llm-models'],
+    queryFn: () => api.get('/api/cs/llm-models'),
+  })
 
   const { data: convRes, refetch: refetchConvs } = useQuery({
     queryKey: ['cs-convs', platformFilter],
@@ -44,7 +70,7 @@ export default function CustomerServicePage() {
     enabled: !!cid,
   })
 
-  const { data: kbRes } = useQuery({
+  const { data: kbRes, refetch: refetchKbs } = useQuery({
     queryKey: ['kb-bases'],
     queryFn: () => api.get('/api/knowledge/bases'),
   })
@@ -61,10 +87,34 @@ export default function CustomerServicePage() {
     enabled: tab === 'eval',
   })
 
+  useEffect(() => {
+    msgEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [msgRes?.items?.length, sending])
+
   const createConv = async () => {
     const c = await api.post('/api/cs/conversations', { platform: 'web_sandbox', customer_name: `访客 #${convs.length + 1}` })
     setSelectedCid(c.id)
     refetchConvs()
+  }
+
+  const seedDemoKb = async () => {
+    setSeedingKb(true)
+    try {
+      const res = await api.post('/api/cs/seed-demo-kb', {})
+      await refetchKbs()
+      if (activeConv) {
+        const cur: number[] = activeConv.kb_ids || []
+        if (!cur.includes(res.kb_id)) {
+          await api.patch(`/api/cs/conversations/${activeConv.id}`, { kb_ids: [...cur, res.kb_id] })
+          refetchConvs()
+        }
+      }
+      toast(`已加载「${res.name}」（${res.doc_count} 文档 · 含价格图与教程视频）`, 'ok')
+    } catch (ex: any) {
+      toast(ex.message || '加载示例知识库失败', 'err')
+    } finally {
+      setSeedingKb(false)
+    }
   }
 
   const toggleConvKb = async (kbId: number) => {
@@ -92,20 +142,21 @@ export default function CustomerServicePage() {
     e.target.value = ''
   }
 
-  const sendMsg = async (e?: React.FormEvent) => {
-    e?.preventDefault()
-    if ((!input.trim() && pendingAttachments.length === 0) || sending) return
+  const sendMsg = async (overrideText?: string) => {
+    const text = (overrideText ?? input).trim()
+    if ((!text && pendingAttachments.length === 0) || sending) return
     setSending(true)
     try {
       const res = await api.post('/api/cs/chat', {
-        message: input.trim(),
+        message: text,
         conversation_id: cid,
         platform: activeConv?.platform || 'web_sandbox',
         kb_ids: activeConv?.kb_ids || [],
         attachment_urls: pendingAttachments.map((a) => a.url),
+        llm_config_id: selectedLlmId === '' ? null : Number(selectedLlmId),
         use_llm: true,
       })
-      setInput('')
+      if (!overrideText) setInput('')
       setPendingAttachments([])
       setSelectedCid(res.conversation_id)
       await refetchConvs()
@@ -132,10 +183,11 @@ export default function CustomerServicePage() {
   }
 
   const msgs: any[] = msgRes?.items || []
-  const kbs: any[] = kbRes?.items || []
+  const kbs: any[] = (kbRes?.items || []).filter((k: any) => k.name !== '__CS_MULTIMODAL_EVAL_BENCHMARK__')
   const chans: any[] = chanRes?.items || []
   const evalRuns: any[] = evalRes?.items || []
   const latestEval = evalRuns[0] || null
+  const llmItems: any[] = llmRes?.items || []
 
   return (
     <div className="space-y-4">
@@ -144,9 +196,34 @@ export default function CustomerServicePage() {
           <h1 className="text-[20px] font-bold tracking-tight flex items-center gap-2">
             <Headphones className="w-5 h-5 text-brand" />全渠道多模态智能客服中心
           </h1>
-          <p className="text-[12.5px] text-sub mt-0.5">
-            接入企业知识库 RAG 与大模型，支持客户图片/视频识别与图文视频卡片回复，可扩展小红书、抖音、闲鱼、公众号与 Webhook
-          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-1 text-[12px] text-sub">
+            {llmLoading ? (
+              <span data-testid="cs-llm-status" className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-soft text-sub font-medium">
+                <Spinner className="w-3 h-3" />正在检测可用大模型…
+              </span>
+            ) : llmRes?.llm_available ? (
+              <span data-testid="cs-llm-status" className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-medium">
+                <Bot className="w-3.5 h-3.5" />已接入大模型：{llmRes.default_model_name}
+              </span>
+            ) : (
+              <span data-testid="cs-llm-status" className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium">
+                <AlertTriangle className="w-3.5 h-3.5" />当前未检测到可用大模型（将使用知识库检索兜底）
+              </span>
+            )}
+            <select
+              data-testid="cs-llm-select"
+              className="input !h-7 !w-52 !px-2 text-[11.5px]"
+              value={selectedLlmId}
+              onChange={(e) => setSelectedLlmId(e.target.value ? Number(e.target.value) : '')}
+            >
+              <option value="">默认大模型 ({llmRes?.default_model_name || '自动'})</option>
+              {llmItems.map((m) => (
+                <option key={m.id} value={m.id} disabled={!m.available}>
+                  {m.name} ({m.model}) {m.available ? '✓' : '(未配Key)'}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <Tabs
           tabs={[
@@ -161,7 +238,7 @@ export default function CustomerServicePage() {
 
       {/* TAB 1: MULTIMODAL WORKBENCH */}
       {tab === 'desk' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 h-[calc(100vh-185px)] min-h-[560px]">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 h-[calc(100vh-195px)] min-h-[560px]">
           {/* Left: Conversations */}
           <Card className="xl:col-span-3 p-3 flex flex-col overflow-hidden">
             <button data-testid="cs-new-conv" className="btn-primary w-full !h-9 mb-2.5" onClick={createConv}>
@@ -201,7 +278,7 @@ export default function CustomerServicePage() {
             </div>
           </Card>
 
-          {/* Center: Multimodal Chat */}
+          {/* Center: Multimodal Multi-Bubble Chat */}
           <Card className="xl:col-span-6 flex flex-col overflow-hidden">
             <div className="px-4 py-2.5 border-b border-line flex items-center justify-between text-[12.5px]">
               <div className="flex items-center gap-2 font-semibold">
@@ -214,60 +291,115 @@ export default function CustomerServicePage() {
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {msgs.length === 0 ? (
                 <Empty
                   icon={<Headphones className="w-6 h-6" />}
                   title="多模态智能客服已就绪"
-                  desc="在下方输入客户问题，或上传商品截图 / 故障视频。智能客服将结合知识库 RAG 给出文本、图片或视频卡片回复。"
+                  desc="先在右侧「一键加载多模态示例商品库」或绑定你的知识库，然后点击下方场景问题（如：产品多少钱？发下价格图），客服会先发价格详情，再自动发出价格海报图片或教学视频！"
                 />
-              ) : msgs.map((m) => (
-                <div key={m.id} className={cn('flex flex-col', m.role === 'customer' ? 'items-end' : 'items-start')}>
-                  <div
-                    className={cn(
-                      'max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] space-y-2',
-                      m.role === 'customer'
-                        ? 'bg-brand text-white rounded-br-sm'
-                        : 'bg-soft/75 border border-line text-ink rounded-bl-sm'
-                    )}
-                  >
-                    <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
+              ) : msgs.map((m) => {
+                const isCustomer = m.role === 'customer'
+                const isMediaBubble = !isCustomer && m.media_urls?.length > 0 && (m.reply_source === 'kb_media_dispatch' || m.media_type === 'image' || m.media_type === 'video')
+                const srcInfo = sourceBadgeInfo(m)
 
-                    {/* Multimodal Cards */}
-                    {m.media_urls?.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                return (
+                  <div key={m.id} className={cn('flex flex-col', isCustomer ? 'items-end' : 'items-start')}>
+                    {isMediaBubble ? (
+                      /* Standalone Multimodal Image / Video Bubble */
+                      <div
+                        data-testid={`cs-media-bubble-${m.media_type}`}
+                        className="max-w-[78%] rounded-2xl rounded-bl-sm border border-line bg-card p-2 shadow-sm space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <Badge tone={srcInfo.tone}>{srcInfo.label}</Badge>
+                          <span className="text-[11px] text-sub truncate">{m.content}</span>
+                        </div>
                         {m.media_urls.map((mc: any, idx: number) => (
-                          <div key={idx} className="rounded-xl border border-line bg-card p-1.5 space-y-1 text-ink">
+                          <div key={idx} className="rounded-xl overflow-hidden border border-line/70 bg-soft/40 relative group">
                             {mc.type === 'video' ? (
-                              <video src={mc.url} controls className="w-full rounded-lg max-h-40 bg-black" />
+                              <video src={mc.url} controls className="w-full max-h-56 bg-black rounded-xl" />
                             ) : (
-                              <img src={mc.url} className="w-full rounded-lg max-h-40 object-cover" alt="" />
+                              <div className="relative cursor-pointer" onClick={() => setLightboxUrl(mc.url)}>
+                                <img src={mc.url} className="w-full max-h-64 object-contain bg-white rounded-xl" alt={mc.caption || '商品图片'} />
+                                <span className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-black/60 text-white text-[10.5px] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1">
+                                  <ZoomIn className="w-3 h-3" />点击放大
+                                </span>
+                              </div>
                             )}
-                            {mc.caption && <div className="text-[10.5px] text-sub truncate px-1">{mc.caption}</div>}
                           </div>
                         ))}
                       </div>
-                    )}
+                    ) : (
+                      /* Standard Text Bubble */
+                      <div
+                        className={cn(
+                          'max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] space-y-2',
+                          isCustomer
+                            ? 'bg-brand text-white rounded-br-sm'
+                            : 'bg-soft/75 border border-line text-ink rounded-bl-sm'
+                        )}
+                      >
+                        {!isCustomer && (
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone={srcInfo.tone}>{srcInfo.label}</Badge>
+                            {m.intent && <span className="text-[10px] text-sub">#{m.intent}</span>}
+                          </div>
+                        )}
 
-                    {/* Citations & Confidence */}
-                    {m.role === 'assistant' && (
-                      <div className="pt-1 border-t border-line/60 flex flex-wrap items-center gap-2 text-[10.5px] text-sub">
-                        <span>置信度 {(m.confidence * 100).toFixed(1)}%</span>
-                        {m.latency_ms > 0 && <span>· {m.latency_ms}ms</span>}
-                        {m.handoff_triggered && <Badge tone="warn">建议转人工</Badge>}
-                        {m.citations?.slice(0, 2).map((ct: any, ci: number) => (
-                          <span key={ci} className="px-1.5 py-0.5 rounded bg-card border border-line text-ink/80">
-                            引用：《{ct.doc_title}》({ct.modality})
-                          </span>
-                        ))}
+                        <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
+
+                        {/* Customer uploaded attachments */}
+                        {isCustomer && m.media_urls?.length > 0 && (
+                          <div className="grid grid-cols-2 gap-1.5 pt-1">
+                            {m.media_urls.map((mc: any, idx: number) => (
+                              mc.type === 'video'
+                                ? <video key={idx} src={mc.url} controls className="w-full rounded-lg max-h-36 bg-black" />
+                                : <img key={idx} src={mc.url} className="w-full rounded-lg max-h-36 object-cover" alt="" />
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Citations & Confidence */}
+                        {!isCustomer && (
+                          <div className="pt-1 border-t border-line/60 flex flex-wrap items-center gap-2 text-[10.5px] text-sub">
+                            <span>置信度 {(m.confidence * 100).toFixed(1)}%</span>
+                            {m.latency_ms > 0 && <span>· {m.latency_ms}ms</span>}
+                            {m.handoff_triggered && <Badge tone="warn">已转人工</Badge>}
+                            {m.citations?.slice(0, 2).map((ct: any, ci: number) => (
+                              <span key={ci} className="px-1.5 py-0.5 rounded bg-card border border-line text-ink/80">
+                                引用：《{ct.doc_title}》({ct.modality})
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
+                )
+              })}
+              {sending && (
+                <div className="flex items-center gap-2 text-[12px] text-sub px-1">
+                  <Spinner className="w-3.5 h-3.5 text-brand" />智能客服正在检索知识库并组织多模态回复…
                 </div>
-              ))}
+              )}
+              <div ref={msgEndRef} />
             </div>
 
-            <form onSubmit={sendMsg} className="p-3 border-t border-line space-y-2">
+            <form onSubmit={(e) => { e.preventDefault(); sendMsg() }} className="p-3 border-t border-line space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_TEST_PROMPTS.map((qp) => (
+                  <button
+                    key={qp.label}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => sendMsg(qp.text)}
+                    className="text-[11px] px-2.5 py-1 rounded-full border border-line bg-soft/50 hover:border-brand/50 hover:text-brand transition-colors"
+                  >
+                    {qp.label}
+                  </button>
+                ))}
+              </div>
               {pendingAttachments.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 text-[11px]">
                   {pendingAttachments.map((a, i) => (
@@ -287,26 +419,37 @@ export default function CustomerServicePage() {
                   className="input h-10 flex-1"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="模拟客户提问（支持文本或先上传图片/视频）…"
+                  placeholder="输入客户问题（如：产品多少钱），或上传图片/视频…"
                 />
                 <button type="submit" data-testid="cs-chat-send" disabled={sending} className="btn-primary h-10 px-4 shrink-0">
-                  {sending ? <Spinner className="w-4 h-4" /> : <><Send className="w-4 h-4" />回复</>}
+                  {sending ? <Spinner className="w-4 h-4" /> : <><Send className="w-4 h-4" />发送</>}
                 </button>
               </div>
             </form>
           </Card>
 
-          {/* Right: KB Binding */}
+          {/* Right: KB Binding + 1-Click Demo Seeder */}
           <Card className="xl:col-span-3 p-3.5 space-y-3 overflow-y-auto">
             <div className="font-semibold text-[13px] flex items-center gap-1.5">
               <Database className="w-4 h-4 text-brand" />绑定检索知识库
             </div>
-            <p className="text-[11.5px] text-sub leading-relaxed">
-              勾选当前会话优先检索的知识库；未勾选时默认使用所有开启「智能客服」挂载的知识库。
+            <button
+              type="button"
+              data-testid="cs-seed-demo-kb"
+              disabled={seedingKb}
+              onClick={seedDemoKb}
+              className="btn-soft w-full !h-9 text-[11.5px] justify-center"
+            >
+              {seedingKb ? <Spinner className="w-3.5 h-3.5" /> : <><Sparkles className="w-3.5 h-3.5" />一键加载多模态示例商品库</>}
+            </button>
+            <p className="text-[11px] text-sub leading-relaxed">
+              勾选当前会话检索的知识库；未勾选时默认自动检索所有已启用知识库（含图片价格海报与视频教程）。
             </p>
             <div className="space-y-1.5">
               {kbs.length === 0 ? (
-                <div className="text-[12px] text-sub py-4">暂无知识库，请先前往「情报中心 → 知识库」创建。</div>
+                <div className="text-[12px] text-sub py-4 text-center border border-dashed border-line rounded-xl p-3">
+                  暂无业务知识库，可点击上方按钮一键加载示例商品库，或前往「情报中心 → 知识库」自行导入。
+                </div>
               ) : kbs.map((kb) => {
                 const checked = (activeConv?.kb_ids || []).includes(kb.id)
                 return (
@@ -463,6 +606,19 @@ export default function CustomerServicePage() {
               </Card>
             </>
           )}
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm grid place-items-center p-6"
+          onClick={() => setLightboxUrl('')}
+        >
+          <button type="button" className="absolute top-5 right-5 text-white/80 hover:text-white">
+            <X className="w-7 h-7" />
+          </button>
+          <img src={lightboxUrl} className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl" alt="图片预览" />
         </div>
       )}
     </div>

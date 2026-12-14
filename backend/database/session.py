@@ -74,6 +74,16 @@ def _migrate_columns() -> None:
         if user_cols and "token_version" not in user_cols:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1")
 
+        cs_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(cs_messages)").fetchall()}
+        if cs_cols:
+            for col_name, col_def in [
+                ("llm_model", "VARCHAR(80) DEFAULT ''"),
+                ("reply_source", "VARCHAR(32) DEFAULT ''"),
+                ("intent", "VARCHAR(32) DEFAULT ''"),
+            ]:
+                if col_name not in cs_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE cs_messages ADD COLUMN {col_name} {col_def}")
+
 
 def init_db() -> None:
     from backend.database.seed import seed_defaults

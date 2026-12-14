@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import ASSETS_DIR, DATA_DIR, to_bj_iso
 from backend.database.session import get_db
-from backend.models.tables import CsChannel, CsConversation, CsEvalRun, CsMessage
+from backend.models.tables import CsChannel, CsConversation, CsEvalRun, CsMessage, ModelConfig
+from backend.providers import cli_agent as cli, llm_provider as llm
 from backend.services.customer_service import channels, engine, evaluator
 
 router = APIRouter(prefix="/api/cs", tags=["customer-service"])
@@ -58,8 +59,39 @@ def _msg_dict(m: CsMessage) -> dict:
         "confidence": m.confidence,
         "latency_ms": m.latency_ms,
         "handoff_triggered": bool(m.handoff_triggered),
+        "llm_model": m.llm_model,
+        "reply_source": m.reply_source,
+        "intent": m.intent,
         "created_at": to_bj_iso(m.created_at),
     }
+
+
+@router.get("/llm-models")
+def list_cs_llm_models(db: Session = Depends(get_db)):
+    rows = db.query(ModelConfig).filter_by(kind="llm", enabled=True).order_by(ModelConfig.is_default.desc(), ModelConfig.id.asc()).all()
+    items = []
+    for c in rows:
+        avail = bool(cli.find_cli(c.provider, c.base_url or "")) if c.provider in llm.CLI_PROVIDERS else bool(llm.resolve_key(c))
+        items.append({
+            "id": c.id,
+            "name": c.name,
+            "provider": c.provider,
+            "model": c.model or c.provider,
+            "is_default": bool(c.is_default),
+            "available": avail,
+        })
+    default_item = next((x for x in items if x["is_default"] and x["available"]), None) or next((x for x in items if x["available"]), None)
+    return {
+        "llm_available": bool(default_item),
+        "default_model_id": default_item["id"] if default_item else None,
+        "default_model_name": f"{default_item['name']} ({default_item['model']})" if default_item else "",
+        "items": items,
+    }
+
+
+@router.post("/seed-demo-kb")
+def seed_demo_kb():
+    return evaluator.ensure_demo_multimodal_kb()
 
 
 @router.get("/channels")
@@ -199,6 +231,7 @@ class CsChatReq(BaseModel):
     customer_name: str = "访客用户"
     kb_ids: list[int] = Field(default_factory=list)
     attachment_urls: list[str] = Field(default_factory=list)
+    llm_config_id: int | None = None
     use_llm: bool = True
 
 
@@ -213,6 +246,7 @@ def cs_chat(req: CsChatReq):
         customer_name=req.customer_name,
         kb_ids=req.kb_ids or None,
         attachment_paths=req.attachment_urls or None,
+        llm_config_id=req.llm_config_id,
         use_llm=req.use_llm,
         persist=True,
     )

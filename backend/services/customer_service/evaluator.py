@@ -59,20 +59,7 @@ def _render_demo_mp4(poster_png: Path, out_mp4: Path) -> Path | None:
     return out_mp4 if (r.returncode == 0 and out_mp4.exists()) else None
 
 
-def _build_eval_kb() -> tuple[int, dict[str, int]]:
-    with session_scope() as db:
-        kb = KnowledgeBase(
-            name="__CS_MULTIMODAL_EVAL_BENCHMARK__",
-            description="自动化多模态智能客服评测专用数据集（文本+OCR图片+FFmpeg视频）",
-            chunk_size=360,
-            chunk_overlap=40,
-            attach_to_agent=False,
-            attach_to_cs=False,
-        )
-        db.add(kb)
-        db.flush()
-        kb_id = kb.id
-
+def _populate_multimodal_docs(kb_id: int) -> dict[str, int]:
     doc_ids: dict[str, int] = {}
     text_docs = [
         (
@@ -101,7 +88,6 @@ def _build_eval_kb() -> tuple[int, dict[str, int]]:
         doc_ids[key] = res["document_id"]
 
     eval_dir = ASSETS_DIR / "kb" / str(kb_id) / "eval_media"
-    # Image 1: Size & Pricing Spec Poster
     img1 = _render_poster_png(
         eval_dir / "poster_pricing.png",
         "AI Creator Pro 套餐价格与配置表",
@@ -119,7 +105,6 @@ def _build_eval_kb() -> tuple[int, dict[str, int]]:
     )
     doc_ids["img_pricing"] = res1["document_id"]
 
-    # Image 2: Hardware Troubleshooting Poster
     img2 = _render_poster_png(
         eval_dir / "poster_troubleshoot.png",
         "声卡麦克风指示灯故障排查图解",
@@ -136,7 +121,6 @@ def _build_eval_kb() -> tuple[int, dict[str, int]]:
     )
     doc_ids["img_troubleshoot"] = res2["document_id"]
 
-    # Video 1: Tutorial Video rendered via FFmpeg from slide PNG
     vid_poster = _render_poster_png(
         eval_dir / "video_slide.png",
         "视频演示：三步导出剪映草稿教程",
@@ -155,6 +139,57 @@ def _build_eval_kb() -> tuple[int, dict[str, int]]:
         )
         doc_ids["vid_jianying"] = res_v["document_id"]
 
+    return doc_ids
+
+
+def ensure_demo_multimodal_kb() -> dict[str, Any]:
+    """Idempotently create a ready-to-use multimodal KB (Text + Price Poster PNG + Troubleshoot PNG + Tutorial MP4)."""
+    demo_name = "企业多模态商品与售后知识库"
+    with session_scope() as db:
+        kb = db.query(KnowledgeBase).filter(KnowledgeBase.name == demo_name).first()
+        if kb and kb.chunk_count > 0:
+            kb.attach_to_cs = True
+            return {"kb_id": kb.id, "name": kb.name, "doc_count": kb.doc_count, "chunk_count": kb.chunk_count, "already_existed": True}
+        if not kb:
+            kb = KnowledgeBase(
+                name=demo_name,
+                description="包含套餐价格海报(PNG)、麦克风故障图解(PNG)、剪映导出教程(MP4)及发货退换政策，供智能客服多模态回复使用。",
+                chunk_size=360,
+                chunk_overlap=40,
+                attach_to_agent=True,
+                attach_to_cs=True,
+            )
+            db.add(kb)
+            db.flush()
+        kb_id = kb.id
+
+    _populate_multimodal_docs(kb_id)
+    with session_scope() as db:
+        kb = db.get(KnowledgeBase, kb_id)
+        return {
+            "kb_id": kb_id,
+            "name": kb.name if kb else demo_name,
+            "doc_count": kb.doc_count if kb else 0,
+            "chunk_count": kb.chunk_count if kb else 0,
+            "already_existed": False,
+        }
+
+
+def _build_eval_kb() -> tuple[int, dict[str, int]]:
+    with session_scope() as db:
+        kb = KnowledgeBase(
+            name="__CS_MULTIMODAL_EVAL_BENCHMARK__",
+            description="自动化多模态智能客服评测专用数据集（文本+OCR图片+FFmpeg视频）",
+            chunk_size=360,
+            chunk_overlap=40,
+            attach_to_agent=False,
+            attach_to_cs=False,
+        )
+        db.add(kb)
+        db.flush()
+        kb_id = kb.id
+
+    doc_ids = _populate_multimodal_docs(kb_id)
     return kb_id, doc_ids
 
 
