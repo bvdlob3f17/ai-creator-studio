@@ -51,8 +51,54 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .icon-tile, .icon-btn, .nav-item, .enterprise-card, .btn-primary {
+  .icon-tile, .icon-btn, .nav-item, .enterprise-card, .btn-primary,
+  .auth-ken-burns, .auth-fade-up, .auth-shake, .auth-btn-shimmer::after, .auth-pulse-ring {
     transition: none !important;
+    animation: none !important;
     transform: none !important;
   }
 }
+
+@keyframes authKenBurns {
+  0% { transform: scale(1.02) translate3d(0, 0, 0); }
+  50% { transform: scale(1.08) translate3d(-1.2%, -0.8%, 0); }
+  100% { transform: scale(1.02) translate3d(0, 0, 0); }
+}
+
+@keyframes authFadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes authShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(4px); }
+}
+
+@keyframes authShimmer {
+  0% { transform: translateX(-130%) skewX(-20deg); }
+  100% { transform: translateX(230%) skewX(-20deg); }
+}
+
+@keyframes authPulseRing {
+  0% { transform: scale(0.85); opacity: 0.75; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+.auth-ken-burns { animation: authKenBurns 26s ease-in-out infinite; will-change: transform; }
+.auth-fade-up { animation: authFadeUp 0.34s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.auth-shake { animation: authShake 0.38s ease-in-out; }
+.auth-pulse-ring { animation: authPulseRing 1.1s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.auth-btn-shimmer { position: relative; overflow: hidden; }
+.auth-btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: translateX(-130%) skewX(-20deg);
+}
+.auth-btn-shimmer:hover::after { animation: authShimmer 0.85s ease forwards; }
