@@ -9,10 +9,10 @@ services:
       mountPath: /app/data
       sizeGB: 10
     envVars:
-      - key: APP_ACCESS_PASSWORD
-        sync: false
-      - key: APP_SESSION_SECRET
+      - key: JWT_SECRET_KEY
         generateValue: true
+      - key: ALLOW_PUBLIC_REGISTER
+        value: "true"
       - key: GLM_API_KEY
         sync: false
       - key: OPENAI_API_KEY
