@@ -5,6 +5,7 @@ import { Sparkles, Flame, RefreshCw, Plus, ArrowRight, ExternalLink, Bookmark, C
 import { api, ARTICLE_STATUS, CATEGORY_COLORS, fmtTime, relTime } from '../../services/api'
 import { useUI } from '../../stores/ui'
 import { Badge, Card, CardHead, Drawer, Empty, Loading, ScoreRing, Spinner, cn } from '../../components/ui'
+import BrandLogo from '../../components/BrandLogo'
 
 export function IntelDrawer({ id, initialItem, onClose }: { id: number | null; initialItem?: any; onClose: () => void }) {
   const nav = useNavigate()
@@ -166,17 +167,20 @@ export default function DashboardPage() {
       {/* A. Welcome hero */}
       <Card className="p-6 bg-gradient-to-r from-[#EEF0FF] via-white to-[#FFF2F4] dark:from-[#1C1E3A] dark:via-[#17192D] dark:to-[#281A28] border-0">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[24px] font-bold tracking-tight">AI Creator Studio</h1>
-              <Badge tone={ov.running_workflows.length ? 'brand' : 'ok'}>{ov.running_workflows.length ? '任务运行中' : '运行正常'}</Badge>
+          <div className="flex items-center gap-3.5">
+            <BrandLogo size={44} interactive />
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-[22px] font-bold tracking-tight">AI Creator Studio</h1>
+                <Badge tone={ov.running_workflows.length ? 'brand' : 'ok'}>{ov.running_workflows.length ? '任务运行中' : '运行正常'}</Badge>
+              </div>
+              <p className="text-sub text-[13px] mt-0.5">你的 AI 内容情报与创作中心 · 最近情报同步：{relTime(ov.last_sync)}（{fmtTime(ov.last_sync)}）</p>
             </div>
-            <p className="text-sub mt-1">你的 AI 内容情报与创作中心 · 最近情报同步：{relTime(ov.last_sync)}（{fmtTime(ov.last_sync)}）</p>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button className="btn-outline" onClick={collect}><RefreshCw className="w-4 h-4" />开始今日情报采集</button>
-            <button className="btn-soft" onClick={recommend}><Sparkles className="w-4 h-4" />AI 智能选题</button>
-            <button className="btn-primary" onClick={newWork}><Plus className="w-4 h-4" />创建新作品</button>
+            <button className="btn-outline group" onClick={collect}><RefreshCw className="w-4 h-4 transition-transform duration-300 group-hover:rotate-180" />开始今日情报采集</button>
+            <button className="btn-soft group" onClick={recommend}><Sparkles className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" />AI 智能选题</button>
+            <button className="btn-primary group" onClick={newWork}><Plus className="w-4 h-4 transition-transform duration-200 group-hover:rotate-90" />创建新作品</button>
           </div>
         </div>
       </Card>
@@ -184,8 +188,11 @@ export default function DashboardPage() {
       {/* B. 5 KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
         {kpis.map((x) => (
-          <Link key={x.label} to={x.to} className={cn('rounded-2xl p-4 bg-gradient-to-br transition hover:-translate-y-0.5 shadow-card border border-white/60 dark:border-line', x.tone)}>
-            <div className="flex items-center justify-between text-[12px] text-sub font-medium"><span>{x.label}</span><x.icon className={cn('w-4 h-4', x.color)} /></div>
+          <Link key={x.label} to={x.to} className={cn('group rounded-2xl p-4 bg-gradient-to-br transition-all duration-200 hover:-translate-y-1 hover:shadow-lg shadow-card border border-white/60 dark:border-line', x.tone)}>
+            <div className="flex items-center justify-between text-[12px] text-sub font-medium">
+              <span>{x.label}</span>
+              <span className="icon-tile bg-white/80 dark:bg-card/80 shadow-sm"><x.icon className={cn('w-4 h-4', x.color)} /></span>
+            </div>
             <div className="mt-2 flex items-baseline gap-1"><span className="text-[28px] font-bold tracking-tight">{x.value}</span><span className="text-[12px] text-sub">{x.unit}</span></div>
           </Link>
         ))}
@@ -232,12 +239,12 @@ export default function DashboardPage() {
           <CardHead icon={<Send className="w-4 h-4" />} title="今日创作流水线" extra={<Link to="/tasks" className="text-[12px] text-brand hover:underline">查看任务日志 →</Link>} />
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5">
             {ov.stages.map((s: any, idx: number) => (
-              <Link key={s.key} to={s.link} className="rounded-xl border border-line/80 p-3 hover:border-brand/50 hover:bg-soft/40 transition flex items-center justify-between">
+              <Link key={s.key} to={s.link} className="group rounded-xl border border-line/80 p-3 hover:border-brand/50 hover:bg-soft/40 hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-between">
                 <div>
                   <div className="text-[11px] text-sub">{idx + 1}. {s.name}</div>
                   <div className="text-[18px] font-bold mt-0.5">{s.count}</div>
                 </div>
-                {s.running ? <Spinner className="text-brand w-4 h-4" /> : <ArrowRight className="w-4 h-4 text-sub/60" />}
+                {s.running ? <Spinner className="text-brand w-4 h-4" /> : <ArrowRight className="w-4 h-4 text-sub/60 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-brand" />}
               </Link>
             ))}
           </div>

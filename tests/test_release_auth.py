@@ -1,52 +1,96 @@
-"""Tests for optional single-user APP_ACCESS_PASSWORD protection."""
+"""Tests for enterprise JWT (HS256) user registration, login, refresh, profile update, and logout."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from backend.database.session import init_db
+from backend.database.session import init_db, session_scope
 from backend.main import app
+from backend.models.tables import User
 
 
 def setup_module():
     init_db()
 
 
-def test_auth_disabled_locally(monkeypatch):
-    monkeypatch.delenv("APP_ACCESS_PASSWORD", raising=False)
+def test_jwt_register_login_refresh_profile_and_logout(monkeypatch):
+    monkeypatch.setenv("ACS_TEST_BYPASS_AUTH", "0")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-enterprise-jwt-secret-key-32bytes!!")
+    monkeypatch.setenv("ALLOW_PUBLIC_REGISTER", "true")
+
     client = TestClient(app)
+    created_ids: list[int] = []
 
-    r_st = client.get("/api/auth/status")
-    assert r_st.status_code == 200
-    assert r_st.json() == {"enabled": False, "authenticated": True}
+    try:
+        # 1. Unauthenticated requests blocked on protected endpoints, exempt on health/status
+        assert client.get("/api/health").status_code == 200
+        r_st = client.get("/api/auth/status")
+        assert r_st.status_code == 200
+        assert r_st.json()["auth_mode"] == "jwt"
+        assert r_st.json()["enabled"] is True
+        assert client.get("/api/articles").status_code == 401
 
-    r_dash = client.get("/api/dashboard/overview")
-    assert r_dash.status_code == 200
+        # 2. Register user 1
+        r_reg1 = client.post(
+            "/api/auth/register",
+            json={
+                "username": "jwt_tester_1",
+                "email": "jwt_tester_1@example.com",
+                "password": "Password123!",
+                "display_name": "测试主理人",
+            },
+        )
+        assert r_reg1.status_code == 200
+        d1 = r_reg1.json()
+        assert d1["ok"] is True
+        assert d1["token_type"] == "bearer"
+        assert d1["access_token"]
+        assert d1["refresh_token"]
+        created_ids.append(d1["user"]["id"])
 
+        # Duplicate username/email rejected with 409
+        r_dup = client.post(
+            "/api/auth/register",
+            json={"username": "jwt_tester_1", "email": "other@example.com", "password": "Password123!"},
+        )
+        assert r_dup.status_code == 409
 
-def test_auth_enabled_on_cloud(monkeypatch):
-    monkeypatch.setenv("APP_ACCESS_PASSWORD", "super-secret-cloud-pass")
-    monkeypatch.setenv("APP_SESSION_SECRET", "session-signing-key")
-    client = TestClient(app)
+        # 3. Bearer token unlocks protected routes; tampered token fails
+        tok = d1["access_token"]
+        assert client.get("/api/articles", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+        assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {tok}"}).json()["username"] == "jwt_tester_1"
+        assert client.get("/api/articles", headers={"Authorization": f"Bearer {tok}tampered"}).status_code == 401
 
-    # Exempt health & auth status remain accessible
-    assert client.get("/api/health").status_code == 200
-    r_st = client.get("/api/auth/status")
-    assert r_st.status_code == 200
-    assert r_st.json() == {"enabled": True, "authenticated": False}
+        # 4. Logout clears cookies; cookie-less call without Bearer returns 401
+        assert client.post("/api/auth/logout").status_code == 200
+        client2 = TestClient(app)
+        assert client2.get("/api/articles").status_code == 401
 
-    # Protected routes return 401 without login
-    assert client.get("/api/articles").status_code == 401
-    assert client.get("/api/dashboard/overview").status_code == 401
+        # 5. Login with email + wrong password fails, right password succeeds
+        assert client2.post("/api/auth/login", json={"account": "jwt_tester_1@example.com", "password": "wrong"}).status_code == 401
+        r_login = client2.post("/api/auth/login", json={"account": "jwt_tester_1@example.com", "password": "Password123!"})
+        assert r_login.status_code == 200
+        assert r_login.json()["user"]["username"] == "jwt_tester_1"
+        assert client2.get("/api/articles").status_code == 200
 
-    # Wrong password rejected
-    assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        # 6. Refresh token issues fresh access JWT
+        r_ref = client2.post("/api/auth/refresh", json={"refresh_token": d1["refresh_token"]})
+        assert r_ref.status_code == 200
+        assert r_ref.json()["access_token"]
 
-    # Correct password sets HttpOnly cookie and unlocks APIs
-    r_ok = client.post("/api/auth/login", json={"password": "super-secret-cloud-pass"})
-    assert r_ok.status_code == 200
-    assert r_ok.json()["authenticated"] is True
-    assert client.get("/api/articles").status_code == 200
+        # 7. Update profile & password via PATCH /api/auth/me
+        r_upd = client2.patch(
+            "/api/auth/me",
+            json={"display_name": "新昵称", "current_password": "Password123!", "new_password": "NewPassword456!"},
+        )
+        assert r_upd.status_code == 200
+        assert r_upd.json()["display_name"] == "新昵称"
 
-    # Logout revokes access
-    assert client.post("/api/auth/logout").status_code == 200
-    assert client.get("/api/articles").status_code == 401
+        client3 = TestClient(app)
+        assert client3.post("/api/auth/login", json={"account": "jwt_tester_1", "password": "Password123!"}).status_code == 401
+        assert client3.post("/api/auth/login", json={"account": "jwt_tester_1", "password": "NewPassword456!"}).status_code == 200
+    finally:
+        with session_scope() as db:
+            for uid in created_ids:
+                u = db.get(User, uid)
+                if u:
+                    db.delete(u)

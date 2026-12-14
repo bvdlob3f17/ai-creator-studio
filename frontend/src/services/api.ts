@@ -1,14 +1,67 @@
+const ACCESS_KEY = 'acs_access_token'
+const REFRESH_KEY = 'acs_refresh_token'
+
+export const authStorage = {
+  getToken: () => localStorage.getItem(ACCESS_KEY) || '',
+  getRefresh: () => localStorage.getItem(REFRESH_KEY) || '',
+  setTokens: (access: string, refresh?: string) => {
+    if (access) localStorage.setItem(ACCESS_KEY, access)
+    if (refresh) localStorage.setItem(REFRESH_KEY, refresh)
+  },
+  clear: () => {
+    localStorage.removeItem(ACCESS_KEY)
+    localStorage.removeItem(REFRESH_KEY)
+  },
+}
+
 export class ApiError extends Error {
   status: number
   constructor(msg: string, status: number) { super(msg); this.status = status }
 }
 
-async function req<T = any>(method: string, path: string, body?: any, isForm = false): Promise<T> {
+let _refreshing: Promise<boolean> | null = null
+async function tryRefreshToken(): Promise<boolean> {
+  if (_refreshing) return _refreshing
+  _refreshing = (async () => {
+    try {
+      const rt = authStorage.getRefresh()
+      const res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: rt }),
+      })
+      if (!res.ok) return false
+      const j = await res.json()
+      if (j.access_token) authStorage.setTokens(j.access_token)
+      return true
+    } catch {
+      return false
+    } finally {
+      _refreshing = null
+    }
+  })()
+  return _refreshing
+}
+
+async function req<T = any>(method: string, path: string, body?: any, isForm = false, retried = false): Promise<T> {
+  const token = authStorage.getToken()
+  const headers: Record<string, string> = {}
+  if (body && !isForm) headers['Content-Type'] = 'application/json'
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
   const res = await fetch(path, {
     method,
-    headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+    credentials: 'include',
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   })
+  if (res.status === 401 && !retried && !path.startsWith('/api/auth/')) {
+    const ok = await tryRefreshToken()
+    if (ok) return req<T>(method, path, body, isForm, true)
+    authStorage.clear()
+    window.dispatchEvent(new Event('acs:unauthorized'))
+  }
   if (!res.ok) {
     let msg = res.statusText
     try { const j = await res.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* ignore */ }

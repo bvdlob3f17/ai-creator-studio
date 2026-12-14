@@ -1,44 +1,50 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LayoutDashboard, ListChecks, CalendarDays, Globe2, Flame, Github, Wrench, PenSquare, FileText, Scissors, Wand2, FolderOpen, FileEdit, Send, BarChart3, Library, UserCircle, Cpu, Database, Settings, ChevronsLeft, ChevronsRight, Search, Bell, Moon, Sun, Plus, Activity, Bot, TrendingUp, LogOut } from 'lucide-react'
-import { api, fmtTime, relTime } from '../services/api'
+import {
+  LayoutDashboard, ListChecks, CalendarDays, Globe2, Flame, Github, Wrench,
+  PenSquare, FileText, Scissors, Wand2, FolderOpen, FileEdit, Send, BarChart3,
+  Library, UserCircle, Cpu, Database, Settings, ChevronsLeft, ChevronsRight,
+  Search, Bell, Moon, Sun, Plus, Activity, Bot, TrendingUp, LogOut, ShieldCheck, ChevronDown
+} from 'lucide-react'
+import { api, authStorage, relTime } from '../services/api'
 import { useUI } from '../stores/ui'
-import { cn, Spinner, ToastStack } from '../components/ui'
+import { Card, cn, Spinner, ToastStack } from '../components/ui'
 import TitleBar from '../components/TitleBar'
+import BrandLogo from '../components/BrandLogo'
 
 const NAV = [
   { group: '工作台', items: [
-    { to: '/agent', label: 'AI 智能体', icon: Bot },
-    { to: '/', label: '创作驾驶舱', icon: LayoutDashboard, end: true },
-    { to: '/tasks', label: '今日任务', icon: ListChecks },
-    { to: '/calendar', label: '内容日历', icon: CalendarDays },
+    { to: '/agent', label: 'AI 智能体', icon: Bot, tone: 'text-violet-600 bg-violet-100/80 dark:bg-violet-500/20 dark:text-violet-300' },
+    { to: '/', label: '创作驾驶舱', icon: LayoutDashboard, end: true, tone: 'text-indigo-600 bg-indigo-100/80 dark:bg-indigo-500/20 dark:text-indigo-300' },
+    { to: '/tasks', label: '今日任务', icon: ListChecks, tone: 'text-sky-600 bg-sky-100/80 dark:bg-sky-500/20 dark:text-sky-300' },
+    { to: '/calendar', label: '内容日历', icon: CalendarDays, tone: 'text-emerald-600 bg-emerald-100/80 dark:bg-emerald-500/20 dark:text-emerald-300' },
   ] },
   { group: '情报中心', items: [
-    { to: '/intelligence', label: '全球 AI 情报', icon: Globe2, end: true },
-    { to: '/viral-cases', label: '爆款分析与整合', icon: TrendingUp },
-    { to: '/topics', label: '热点发现', icon: Flame },
-    { to: '/intelligence?source_type=github', label: 'GitHub 开源', icon: Github },
-    { to: '/intelligence?category=AI应用', label: 'AI 工具库', icon: Wrench },
+    { to: '/intelligence', label: '全球 AI 情报', icon: Globe2, end: true, tone: 'text-blue-600 bg-blue-100/80 dark:bg-blue-500/20 dark:text-blue-300' },
+    { to: '/viral-cases', label: '爆款分析与整合', icon: TrendingUp, tone: 'text-rose-600 bg-rose-100/80 dark:bg-rose-500/20 dark:text-rose-300' },
+    { to: '/topics', label: '热点发现', icon: Flame, tone: 'text-amber-600 bg-amber-100/80 dark:bg-amber-500/20 dark:text-amber-300' },
+    { to: '/intelligence?source_type=github', label: 'GitHub 开源', icon: Github, tone: 'text-slate-700 bg-slate-200/80 dark:bg-slate-500/20 dark:text-slate-300' },
+    { to: '/intelligence?category=AI应用', label: 'AI 工具库', icon: Wrench, tone: 'text-teal-600 bg-teal-100/80 dark:bg-teal-500/20 dark:text-teal-300' },
   ] },
   { group: '内容创作', items: [
-    { to: '/editor', label: 'AI 创作中心', icon: PenSquare },
-    { to: '/wechat-editor', label: '公众号创作', icon: FileText },
-    { to: '/video-clipper', label: '视频切片工坊', icon: Scissors },
-    { to: '/visual-studio', label: 'AI 视觉工坊', icon: Wand2 },
-    { to: '/articles', label: '作品管理', icon: FolderOpen, end: true },
-    { to: '/articles?status=draft', label: '草稿箱', icon: FileEdit },
+    { to: '/editor', label: 'AI 创作中心', icon: PenSquare, tone: 'text-violet-600 bg-violet-100/80 dark:bg-violet-500/20 dark:text-violet-300' },
+    { to: '/wechat-editor', label: '公众号创作', icon: FileText, tone: 'text-emerald-600 bg-emerald-100/80 dark:bg-emerald-500/20 dark:text-emerald-300' },
+    { to: '/video-clipper', label: '视频切片工坊', icon: Scissors, tone: 'text-fuchsia-600 bg-fuchsia-100/80 dark:bg-fuchsia-500/20 dark:text-fuchsia-300' },
+    { to: '/visual-studio', label: 'AI 视觉工坊', icon: Wand2, tone: 'text-pink-600 bg-pink-100/80 dark:bg-pink-500/20 dark:text-pink-300' },
+    { to: '/articles', label: '作品管理', icon: FolderOpen, end: true, tone: 'text-indigo-600 bg-indigo-100/80 dark:bg-indigo-500/20 dark:text-indigo-300' },
+    { to: '/articles?status=draft', label: '草稿箱', icon: FileEdit, tone: 'text-amber-600 bg-amber-100/80 dark:bg-amber-500/20 dark:text-amber-300' },
   ] },
   { group: '账号运营', items: [
-    { to: '/publishing', label: '发布工作台', icon: Send },
-    { to: '/analytics', label: '运营数据', icon: BarChart3 },
-    { to: '/assets', label: '内容资产库', icon: Library },
+    { to: '/publishing', label: '发布工作台', icon: Send, tone: 'text-rose-600 bg-rose-100/80 dark:bg-rose-500/20 dark:text-rose-300' },
+    { to: '/analytics', label: '运营数据', icon: BarChart3, tone: 'text-sky-600 bg-sky-100/80 dark:bg-sky-500/20 dark:text-sky-300' },
+    { to: '/assets', label: '内容资产库', icon: Library, tone: 'text-teal-600 bg-teal-100/80 dark:bg-teal-500/20 dark:text-teal-300' },
   ] },
   { group: '系统设置', items: [
-    { to: '/settings/persona', label: 'AI 博主人设', icon: UserCircle },
-    { to: '/settings/models', label: '模型与 API', icon: Cpu },
-    { to: '/settings/sources', label: '数据源管理', icon: Database },
-    { to: '/settings/system', label: '系统配置', icon: Settings },
+    { to: '/settings/persona', label: 'AI 博主人设', icon: UserCircle, tone: 'text-violet-600 bg-violet-100/80 dark:bg-violet-500/20 dark:text-violet-300' },
+    { to: '/settings/models', label: '模型与 API', icon: Cpu, tone: 'text-indigo-600 bg-indigo-100/80 dark:bg-indigo-500/20 dark:text-indigo-300' },
+    { to: '/settings/sources', label: '数据源管理', icon: Database, tone: 'text-emerald-600 bg-emerald-100/80 dark:bg-emerald-500/20 dark:text-emerald-300' },
+    { to: '/settings/system', label: '系统配置', icon: Settings, tone: 'text-slate-600 bg-slate-200/80 dark:bg-slate-500/20 dark:text-slate-300' },
   ] },
 ]
 
@@ -47,30 +53,47 @@ function Sidebar() {
   const loc = useLocation()
   const full = loc.pathname + loc.search
   return (
-    <aside className={cn('shrink-0 h-full border-r border-line bg-card/70 backdrop-blur flex flex-col transition-all', collapsed ? 'w-[68px]' : 'w-[240px]')}>
+    <aside className={cn('shrink-0 h-full border-r border-line bg-card/75 backdrop-blur flex flex-col transition-all duration-200', collapsed ? 'w-[72px]' : 'w-[244px]')}>
       <div className="h-16 flex items-center gap-2.5 px-4">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand to-[#9B5CF6] grid place-items-center text-white font-black text-[15px] shadow-[0_6px_16px_rgba(109,94,245,.35)] shrink-0">AI</div>
-        {!collapsed && <div className="leading-tight"><div className="font-bold text-[15px]">Creator Studio</div><div className="text-[11px] text-sub">博主智能创作工作台</div></div>}
+        <BrandLogo size={36} interactive />
+        {!collapsed && (
+          <div className="leading-tight min-w-0">
+            <div className="font-bold text-[15px] tracking-tight truncate">Creator Studio</div>
+            <div className="text-[11px] text-sub truncate">AI 智能创作工作台</div>
+          </div>
+        )}
       </div>
       <nav className="flex-1 overflow-y-auto px-3 pb-4">
         {NAV.map((g) => (
           <div key={g.group} className="mt-3">
-            {!collapsed && <div className="px-3 mb-1 text-[11px] font-semibold tracking-wider text-sub/70">{g.group}</div>}
+            {!collapsed && <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-wider text-sub/70">{g.group}</div>}
             {g.items.map((it) => {
               const hasQuery = it.to.includes('?')
               const path = it.to.split('?')[0]
               const active = hasQuery ? full === it.to : (it.end ? loc.pathname === path && !loc.search : loc.pathname.startsWith(path))
               return (
-                <NavLink key={it.to} to={it.to} title={it.label}
-                  className={cn('flex items-center gap-2.5 h-9 px-3 rounded-xl text-[13px] font-medium mb-0.5 transition', active ? 'bg-brand-50 text-brand dark:bg-brand/20' : 'text-sub hover:bg-soft hover:text-ink', collapsed && 'justify-center px-0')}>
-                  <it.icon className="w-[17px] h-[17px] shrink-0" />{!collapsed && it.label}
+                <NavLink
+                  key={it.to}
+                  to={it.to}
+                  title={it.label}
+                  className={cn('group nav-item', active && 'nav-item-active', collapsed && 'justify-center px-0')}
+                >
+                  {active && !collapsed && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand" />}
+                  <span className={cn('icon-tile', active ? 'bg-brand text-white shadow-[0_4px_10px_rgba(109,94,245,0.35)]' : it.tone)}>
+                    <it.icon className="w-[15px] h-[15px]" />
+                  </span>
+                  {!collapsed && <span className="truncate">{it.label}</span>}
                 </NavLink>
               )
             })}
           </div>
         ))}
       </nav>
-      <button onClick={toggleCollapsed} className="m-3 btn-ghost justify-start">{collapsed ? <ChevronsRight className="w-4 h-4" /> : <><ChevronsLeft className="w-4 h-4" />收起侧栏</>}</button>
+      <button onClick={toggleCollapsed} className="m-3 btn-ghost justify-start group">
+        {collapsed
+          ? <ChevronsRight className="w-4 h-4 mx-auto transition-transform group-hover:translate-x-0.5" />
+          : <><ChevronsLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" /><span>收起侧栏</span></>}
+      </button>
     </aside>
   )
 }
@@ -94,9 +117,9 @@ function SearchBox() {
     ['情报', data.intelligence, (id) => `/intelligence?open=${id}`], ['选题', data.topics, () => '/topics'], ['作品', data.articles, (id) => `/editor?article=${id}`]] : []
   const total = data ? data.intelligence.length + data.topics.length + data.articles.length : 0
   return (
-    <div ref={ref} className="relative w-[320px] max-w-full">
-      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-sub" />
-      <input className="input !pl-9 !bg-soft/60 !border-transparent" placeholder="搜索情报 / 选题 / 作品" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true) }} />
+    <div ref={ref} className="relative w-[320px] max-w-full group">
+      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-sub transition-colors group-focus-within:text-brand" />
+      <input className="input !pl-9 !bg-soft/60 !border-transparent focus:!bg-card focus:!border-brand" placeholder="搜索情报 / 选题 / 作品" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true) }} />
       {open && q.trim() && (
         <div className="absolute top-11 left-0 right-0 card max-h-[420px] overflow-auto p-2 z-40">
           {isFetching && <div className="p-3 text-sub text-[12px] flex gap-2"><Spinner />搜索中</div>}
@@ -120,7 +143,10 @@ function Bell_() {
   const names: Record<string, string> = { daily_intelligence: '情报采集', daily_topics: '智能选题', article_generation: '文案生成', image_generation: '图片生成', publish_pipeline: '发布任务' }
   return (
     <div ref={ref} className="relative">
-      <button className="btn-ghost !px-2 relative" onClick={() => setOpen(!open)}><Bell className="w-[18px] h-[18px]" />{failed > 0 && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-coral" />}</button>
+      <button className="icon-btn relative group" onClick={() => setOpen(!open)} title="任务通知">
+        <Bell className="w-[18px] h-[18px] transition-transform duration-200 group-hover:rotate-12" />
+        {failed > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-coral animate-pulse" />}
+      </button>
       {open && (
         <div className="absolute right-0 top-11 w-[340px] card p-2 z-40 max-h-[420px] overflow-auto">
           <div className="px-2 py-1.5 font-semibold text-[13px]">通知 · 最近任务</div>
@@ -137,10 +163,146 @@ function Bell_() {
   )
 }
 
+function UserMenu({ user, persona }: { user: any; persona: any }) {
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const { toast } = useUI()
+  const [open, setOpen] = useState(false)
+  const [secOpen, setSecOpen] = useState(false)
+  const [dname, setDname] = useState('')
+  const [email, setEmail] = useState('')
+  const [curPwd, setCurPwd] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    document.addEventListener('mousedown', h)
+    return () => document.removeEventListener('mousedown', h)
+  }, [])
+
+  const openSecurity = () => {
+    setDname(user?.display_name || '')
+    setEmail(user?.email || '')
+    setCurPwd('')
+    setNewPwd('')
+    setOpen(false)
+    setSecOpen(true)
+  }
+
+  const saveSecurity = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await api.patch('/api/auth/me', {
+        display_name: dname,
+        email,
+        current_password: curPwd || undefined,
+        new_password: newPwd || undefined,
+      })
+      await qc.invalidateQueries({ queryKey: ['auth-status'] })
+      setSecOpen(false)
+      toast('账号信息已更新', 'ok')
+    } catch (ex: any) {
+      toast(ex.message || '更新失败', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doLogout = async () => {
+    await api.post('/api/auth/logout', {})
+    authStorage.clear()
+    await qc.invalidateQueries({ queryKey: ['auth-status'] })
+  }
+
+  const label = user?.display_name || persona?.name || 'AI 创作者'
+  const roleLabel = user?.role === 'admin' ? '管理员' : user ? '创作者' : '本地模式'
+  const avatarBg = user?.avatar_color || '#6D5EF5'
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-2 pl-1.5 pr-2.5 h-10 rounded-xl hover:bg-soft/80 transition-all duration-200 group"
+      >
+        <div
+          className="w-8 h-8 rounded-full grid place-items-center text-white text-[12px] font-bold overflow-hidden shadow-sm transition-transform duration-200 group-hover:scale-105"
+          style={{ backgroundColor: avatarBg }}
+        >
+          {persona?.avatar ? <img src={persona.avatar} className="w-full h-full object-cover" /> : label.slice(0, 1).toUpperCase()}
+        </div>
+        <div className="hidden xl:block text-[12px] leading-tight text-left">
+          <div className="font-medium truncate max-w-[110px]">{label}</div>
+          <div className="text-[11px] text-sub">{user?.username ? `@${user.username} · ${roleLabel}` : roleLabel}</div>
+        </div>
+        <ChevronDown className="w-3.5 h-3.5 text-sub transition-transform duration-200 group-hover:translate-y-0.5" />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-12 w-60 card p-2 z-50 space-y-1 text-[13px]">
+          {user && (
+            <div className="px-2.5 py-2 border-b border-line/70 mb-1">
+              <div className="font-semibold flex items-center justify-between">
+                <span className="truncate">{user.display_name}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-50 text-brand">{roleLabel}</span>
+              </div>
+              <div className="text-[11px] text-sub truncate mt-0.5">{user.email}</div>
+            </div>
+          )}
+          <button onClick={openSecurity} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-soft text-left">
+            <ShieldCheck className="w-4 h-4 text-brand" />账号与安全设置
+          </button>
+          <button onClick={() => { setOpen(false); nav('/settings/persona') }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-soft text-left">
+            <UserCircle className="w-4 h-4 text-sub" />AI 博主人设
+          </button>
+          {user && (
+            <button onClick={doLogout} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-risk/10 text-risk text-left">
+              <LogOut className="w-4 h-4" />退出登录
+            </button>
+          )}
+        </div>
+      )}
+
+      {secOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm grid place-items-center p-4">
+          <Card className="w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between font-semibold text-[15px]">
+              <span className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-brand" />账号与安全（JWT 认证）</span>
+              <button className="btn-ghost !px-2" onClick={() => setSecOpen(false)}>关闭</button>
+            </div>
+            <form onSubmit={saveSecurity} className="space-y-3 text-[13px]">
+              <div>
+                <label className="label">显示昵称</label>
+                <input className="input" value={dname} onChange={(e) => setDname(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">绑定邮箱</label>
+                <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="pt-2 border-t border-line/70 space-y-2.5">
+                <div className="text-[12px] text-sub">修改密码（不修改请留空）</div>
+                <input type="password" className="input" value={curPwd} onChange={(e) => setCurPwd(e.target.value)} placeholder="当前密码" />
+                <input type="password" className="input" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} placeholder="新密码（至少 6 位）" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" className="btn-ghost" onClick={() => setSecOpen(false)}>取消</button>
+                <button type="submit" disabled={busy} className="btn-primary">
+                  {busy ? <Spinner className="w-4 h-4" /> : '保存更改'}
+                </button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function AppLayout() {
   const { theme, setTheme } = useUI()
   const nav = useNavigate()
-  const qc = useQueryClient()
   const { data: authStatus } = useQuery({ queryKey: ['auth-status'], queryFn: () => api.get('/api/auth/status') })
   const { data: ov } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get('/api/dashboard/overview'), refetchInterval: 8000 })
   const { data: persona } = useQuery({ queryKey: ['persona'], queryFn: () => api.get('/api/settings/kv/persona') })
@@ -152,32 +314,23 @@ export default function AppLayout() {
       <div className="flex flex-1 min-h-0">
         <Sidebar />
         <div className="flex-1 min-w-0 flex flex-col overflow-auto">
-          <header className="h-16 shrink-0 sticky top-0 z-30 flex items-center gap-4 px-6 border-b border-line bg-bg/80 backdrop-blur">
+          <header className="h-16 shrink-0 sticky top-0 z-30 flex items-center gap-3 px-6 border-b border-line bg-bg/85 backdrop-blur">
             <Clock />
             <SearchBox />
             <div className="flex-1" />
-            <NavLink to="/tasks" className={cn('hidden md:flex items-center gap-1.5 text-[12px] px-2.5 h-8 rounded-full', running.length ? 'bg-brand-50 text-brand' : 'bg-soft text-sub')}>
+            <NavLink to="/tasks" className={cn('hidden md:flex items-center gap-1.5 text-[12px] px-3 h-8 rounded-full transition-all duration-200 hover:scale-[1.03]', running.length ? 'bg-brand-50 text-brand' : 'bg-soft text-sub hover:text-ink')}>
               {running.length ? <><Spinner className="w-3.5 h-3.5" />{running.length} 个任务运行中</> : <><Activity className="w-3.5 h-3.5" />系统空闲</>}
             </NavLink>
             <Bell_ />
-            <button className="btn-ghost !px-2" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="切换深色模式">{theme === 'dark' ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}</button>
-            {authStatus?.enabled && (
-              <button
-                className="btn-ghost !px-2 text-sub hover:text-risk"
-                title="退出登录"
-                onClick={async () => {
-                  await api.post('/api/auth/logout', {})
-                  await qc.invalidateQueries({ queryKey: ['auth-status'] })
-                }}
-              >
-                <LogOut className="w-[18px] h-[18px]" />
-              </button>
-            )}
-            <NavLink to="/settings/persona" className="flex items-center gap-2 pr-1">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand to-coral grid place-items-center text-white text-[12px] font-bold overflow-hidden">{persona?.avatar ? <img src={persona.avatar} className="w-full h-full object-cover" /> : (persona?.name || 'AI').slice(0, 1)}</div>
-              <div className="hidden xl:block text-[12px] leading-tight"><div className="font-medium">{persona?.name || 'AI 创作者'}</div><div className="text-sub">单用户本地</div></div>
-            </NavLink>
-            <button className="btn-primary" onClick={newWork}><Plus className="w-4 h-4" />新建作品</button>
+            <button className="icon-btn group" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="切换深色模式">
+              {theme === 'dark'
+                ? <Sun className="w-[18px] h-[18px] transition-transform duration-300 group-hover:rotate-45 text-amber-400" />
+                : <Moon className="w-[18px] h-[18px] transition-transform duration-300 group-hover:-rotate-12" />}
+            </button>
+            <UserMenu user={authStatus?.user} persona={persona} />
+            <button className="btn-primary group" onClick={newWork}>
+              <Plus className="w-4 h-4 transition-transform duration-200 group-hover:rotate-90" />新建作品
+            </button>
           </header>
           <main className="flex-1 p-6 max-w-[1680px] w-full mx-auto"><Outlet /></main>
         </div>

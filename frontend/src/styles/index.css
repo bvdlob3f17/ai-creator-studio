@@ -31,16 +31,28 @@ body {
 ::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
 
 @layer components {
-  .card { @apply bg-card rounded-2xl shadow-card border border-line/70; }
-  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 h-9 text-[13px] font-medium transition disabled:opacity-50 disabled:cursor-not-allowed select-none whitespace-nowrap; }
-  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-600 shadow-[0_6px_16px_rgba(109,94,245,.28)]; }
+  .card { @apply bg-card rounded-2xl shadow-card border border-line/70 transition-all duration-200; }
+  .enterprise-card { @apply card hover:-translate-y-0.5 hover:shadow-lg hover:border-brand/35; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 h-9 text-[13px] font-medium transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed select-none whitespace-nowrap active:scale-[0.98]; }
+  .btn-primary { @apply btn bg-gradient-to-r from-brand to-[#7C3AED] text-white hover:brightness-105 hover:-translate-y-[1px] shadow-[0_6px_16px_rgba(109,94,245,.28)] hover:shadow-[0_10px_22px_rgba(109,94,245,.38)]; }
   .btn-soft { @apply btn bg-brand-50 text-brand hover:bg-brand-100 dark:bg-soft dark:hover:bg-soft/70; }
   .btn-ghost { @apply btn text-sub hover:bg-soft hover:text-ink; }
-  .btn-outline { @apply btn border border-line bg-card text-ink hover:bg-soft; }
+  .btn-outline { @apply btn border border-line bg-card text-ink hover:bg-soft hover:border-brand/35; }
   .btn-coral { @apply btn bg-coral text-white hover:brightness-95; }
   .btn-danger { @apply btn bg-risk/10 text-risk hover:bg-risk/20; }
-  .input { @apply w-full rounded-xl border border-line bg-card px-3 h-9 text-[13px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 placeholder:text-sub/60; }
-  .textarea { @apply w-full rounded-xl border border-line bg-card px-3 py-2 text-[13px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 resize-y leading-relaxed; }
+  .icon-btn { @apply w-9 h-9 rounded-xl grid place-items-center text-sub hover:text-brand hover:bg-brand-50/80 dark:hover:bg-soft transition-all duration-200 hover:scale-105 active:scale-95; }
+  .icon-tile { @apply w-7 h-7 rounded-lg grid place-items-center shrink-0 transition-all duration-200 group-hover:scale-110 group-hover:-rotate-3; }
+  .nav-item { @apply relative flex items-center gap-2.5 h-9 px-2.5 rounded-xl text-[13px] font-medium mb-0.5 transition-all duration-200 text-sub hover:bg-soft/90 hover:text-ink hover:translate-x-0.5; }
+  .nav-item-active { @apply bg-brand-50/90 text-brand dark:bg-brand/20 shadow-[inset_0_0_0_1px_rgba(109,94,245,0.18)]; }
+  .input { @apply w-full rounded-xl border border-line bg-card px-3 h-9 text-[13px] outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15 placeholder:text-sub/60; }
+  .textarea { @apply w-full rounded-xl border border-line bg-card px-3 py-2 text-[13px] outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15 resize-y leading-relaxed; }
   .label { @apply text-[12px] font-medium text-sub mb-1 block; }
   .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-tile, .icon-btn, .nav-item, .enterprise-card, .btn-primary {
+    transition: none !important;
+    transform: none !important;
+  }
 }

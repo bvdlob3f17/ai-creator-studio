@@ -37,15 +37,25 @@ _ENV_CORS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if
 app = FastAPI(title="AI Creator Studio", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=_ENV_CORS or _DEFAULT_CORS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-_AUTH_EXEMPT_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/logout"}
+_AUTH_EXEMPT_PATHS = {
+    "/api/health",
+    "/api/auth/status",
+    "/api/auth/register",
+    "/api/auth/login",
+    "/api/auth/refresh",
+    "/api/auth/logout",
+}
 
 
 @app.middleware("http")
 async def access_gate_middleware(request: Request, call_next):
     path = request.url.path
     if auth.auth_enabled() and (path.startswith("/api/") or path.startswith("/media/")):
-        if path not in _AUTH_EXEMPT_PATHS and not auth.is_authenticated(request):
-            return JSONResponse({"detail": "需要访问密码登录", "auth_required": True}, status_code=401)
+        if path not in _AUTH_EXEMPT_PATHS:
+            user = auth.get_request_user(request)
+            if not user:
+                return JSONResponse({"detail": "登录已过期或未认证，请重新登录", "auth_required": True}, status_code=401)
+            request.state.user = user
     return await call_next(request)
 
 
