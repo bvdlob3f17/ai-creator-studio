@@ -32,24 +32,52 @@ def test_agent_session_and_daily_playbook_stream(client):
     s = client.post("/api/agent/sessions", json={"title": "E2E Playbook Test", "engine": "claude_cli"}).json()
     sid = s["id"]
     assert s["permission_mode"] == "safe_readonly"
+    created_aid = None
+    created_wid = None
 
-    # Stream autonomous daily_pipeline playbook
-    with client.stream("POST", f"/api/agent/sessions/{sid}/chat", json={"prompt": "一键运行今日热点全流程", "playbook": "daily_pipeline"}) as resp:
-        assert resp.status_code == 200
-        events = []
-        for line in resp.iter_lines():
-            if line.startswith("data:"):
-                events.append(json.loads(line[5:].strip()))
-        art_ev = [e for e in events if e.get("type") == "artifacts"]
-        assert art_ev, "Expected artifacts event"
-        artf = art_ev[-1]["artifacts"]
-        assert artf.get("article_id")
-        assert len(artf.get("image_urls") or []) == 6
+    try:
+        # Stream autonomous daily_pipeline playbook with enterprise plan/phase events
+        with client.stream("POST", f"/api/agent/sessions/{sid}/chat", json={"prompt": "一键运行今日热点全流程", "playbook": "daily_pipeline"}) as resp:
+            assert resp.status_code == 200
+            events = []
+            for line in resp.iter_lines():
+                if line.startswith("data:"):
+                    events.append(json.loads(line[5:].strip()))
+            types = {e.get("type") for e in events}
+            assert {"phase", "plan", "plan_update", "tool_call", "tool_result", "artifacts"} <= types
+            art_ev = [e for e in events if e.get("type") == "artifacts"]
+            assert art_ev, "Expected artifacts event"
+            artf = art_ev[-1]["artifacts"]
+            assert artf.get("article_id")
+            created_aid = artf["article_id"]
+            assert len(artf.get("image_urls") or []) == 6
+            assert len(artf.get("plan") or []) == 4
+            assert artf.get("deliverable", {}).get("clean_body")
 
-    # Verify persistence & cleanup guard
-    detail = client.get(f"/api/agent/sessions/{sid}").json()
-    assert len(detail["messages"]) == 2
-    assert client.delete(f"/api/agent/sessions/{sid}").status_code == 400
-    assert client.delete(f"/api/agent/sessions/{sid}?confirm=true").status_code == 200
-    # Cleanup created article
-    client.delete(f"/api/articles/{artf['article_id']}?confirm=true")
+        # Verify session enrichment, search, inline rename & WeChat import
+        detail = client.get(f"/api/agent/sessions/{sid}").json()
+        assert len(detail["messages"]) == 2
+        asst_id = detail["messages"][1]["id"]
+
+        renamed = client.patch(f"/api/agent/sessions/{sid}", json={"title": "E2E Renamed Agent Task"})
+        assert renamed.status_code == 200
+        assert renamed.json()["title"] == "E2E Renamed Agent Task"
+
+        listed = client.get("/api/agent/sessions?q=Renamed&status=artifacts").json()
+        match = next((x for x in listed if x["id"] == sid), None)
+        assert match is not None
+        assert match["message_count"] == 2
+        assert match["has_artifacts"] is True
+        assert match["last_preview"]
+
+        wx = client.post(f"/api/agent/sessions/{sid}/import-to-wechat", json={"message_id": asst_id})
+        assert wx.status_code == 200
+        created_wid = wx.json()["wechat_id"]
+        assert created_wid > 0
+    finally:
+        assert client.delete(f"/api/agent/sessions/{sid}").status_code == 400
+        client.delete(f"/api/agent/sessions/{sid}?confirm=true")
+        if created_aid:
+            client.delete(f"/api/articles/{created_aid}?confirm=true")
+        if created_wid:
+            client.delete(f"/api/wechat/articles/{created_wid}?confirm=true")

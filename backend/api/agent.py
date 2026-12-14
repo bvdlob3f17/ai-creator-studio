@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import ROOT, to_bj_iso
 from backend.database.session import get_db
-from backend.models.tables import AgentSession, AgentMessage, Article
+from backend.models.tables import AgentSession, AgentMessage, Article, WechatArticle
 from backend.providers import cli_agent as cli
 from backend.services.agent import orchestrator as orch
 from backend.services.writing import writer
@@ -15,8 +15,8 @@ from backend.services.writing import writer
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
 
-def _sess_dict(s: AgentSession) -> dict:
-    return {
+def _sess_dict(s: AgentSession, meta: dict | None = None) -> dict:
+    d = {
         "id": s.id,
         "title": s.title,
         "engine": s.engine,
@@ -27,6 +27,9 @@ def _sess_dict(s: AgentSession) -> dict:
         "created_at": to_bj_iso(s.created_at),
         "updated_at": to_bj_iso(s.updated_at),
     }
+    if meta is not None:
+        d.update(meta)
+    return d
 
 
 def _msg_dict(m: AgentMessage) -> dict:
@@ -56,9 +59,46 @@ def engines():
 
 
 @router.get("/sessions")
-def list_sessions(db: Session = Depends(get_db)):
-    rows = db.query(AgentSession).order_by(AgentSession.updated_at.desc(), AgentSession.id.desc()).limit(50).all()
-    return [_sess_dict(s) for s in rows]
+def list_sessions(q: str = "", status: str = "", db: Session = Depends(get_db)):
+    query = db.query(AgentSession)
+    qn = (q or "").strip()
+    if qn:
+        query = query.filter(AgentSession.title.ilike(f"%{qn}%"))
+    rows = query.order_by(AgentSession.updated_at.desc(), AgentSession.id.desc()).limit(60).all()
+    if not rows:
+        return []
+
+    sids = [s.id for s in rows]
+    msgs = (
+        db.query(AgentMessage)
+        .filter(AgentMessage.session_id.in_(sids))
+        .order_by(AgentMessage.id.asc())
+        .all()
+    )
+    agg: dict[int, dict] = {
+        sid: {"message_count": 0, "has_artifacts": False, "last_duration_ms": 0, "last_preview": ""}
+        for sid in sids
+    }
+    for m in msgs:
+        info = agg.get(m.session_id)
+        if not info:
+            continue
+        info["message_count"] += 1
+        art = m.artifacts or {}
+        if art.get("article_id") or art.get("image_urls") or art.get("deliverable"):
+            info["has_artifacts"] = True
+        if m.duration_ms:
+            info["last_duration_ms"] = m.duration_ms
+        if m.content:
+            info["last_preview"] = (m.content or "").replace("\n", " ").strip()[:60]
+
+    out = [_sess_dict(s, agg.get(s.id)) for s in rows]
+    st = (status or "").strip().lower()
+    if st == "artifacts":
+        out = [d for d in out if d.get("has_artifacts")]
+    elif st in ("running", "idle", "done", "error"):
+        out = [d for d in out if d.get("status") == st]
+    return out
 
 
 class SessionCreate(BaseModel):
@@ -74,7 +114,7 @@ def create_session(req: SessionCreate, db: Session = Depends(get_db)):
     s = AgentSession(title=req.title or "新建 Agent 任务", engine=eng, workspace_dir=req.workspace_dir or str(ROOT), permission_mode=req.permission_mode)
     db.add(s)
     db.commit()
-    return _sess_dict(s)
+    return _sess_dict(s, {"message_count": 0, "has_artifacts": False, "last_duration_ms": 0, "last_preview": ""})
 
 
 @router.get("/sessions/{sid}")
@@ -150,11 +190,37 @@ def import_to_article(sid: int, req: ImportReq, db: Session = Depends(get_db)):
     m = db.get(AgentMessage, req.message_id)
     if not m or m.session_id != sid:
         raise HTTPException(404, "消息不存在")
-    lines = [ln.strip() for ln in (m.content or "").splitlines() if ln.strip()]
-    title = (lines[0].lstrip("#* ") if lines else "Agent 创作草稿")[:20]
-    a = Article(title=title, body=m.content or "", sections={"core": m.content or ""}, hashtags=["AI", "人工智能"], style="tech_deep_dive", gen_mode=m.engine or "agent")
+    deliv = (m.artifacts or {}).get("deliverable") or {}
+    body = deliv.get("clean_body") or m.content or ""
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    title = (deliv.get("title") or (lines[0].lstrip("#* ") if lines else "Agent 创作草稿"))[:20]
+    tags = deliv.get("hashtags") or ["AI", "人工智能"]
+    a = Article(title=title, body=body, sections={"core": body}, hashtags=tags, style="tech_deep_dive", gen_mode=m.engine or "agent")
     db.add(a)
     db.flush()
     writer.add_version(db, a, "从 AI 智能体工作台导入")
     db.commit()
     return {"article_id": a.id}
+
+
+@router.post("/sessions/{sid}/import-to-wechat")
+def import_to_wechat(sid: int, req: ImportReq, db: Session = Depends(get_db)):
+    m = db.get(AgentMessage, req.message_id)
+    if not m or m.session_id != sid:
+        raise HTTPException(404, "消息不存在")
+    deliv = (m.artifacts or {}).get("deliverable") or {}
+    body = deliv.get("clean_body") or m.content or ""
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    title = (deliv.get("title") or (lines[0].lstrip("#* ") if lines else "Agent 公众号草稿"))[:64]
+    digest = body.replace("#", "").replace("*", "").replace("\n", " ").strip()[:110]
+    w = WechatArticle(
+        title=title,
+        digest=digest,
+        markdown_body=body,
+        style="deep_analysis",
+        theme="tech_blue",
+        gen_mode=m.engine or "agent",
+    )
+    db.add(w)
+    db.commit()
+    return {"wechat_id": w.id}
