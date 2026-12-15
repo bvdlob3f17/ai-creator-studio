@@ -19,6 +19,7 @@ ASSETS_DIR = DATA_DIR / "assets"
 LOGS_DIR = DATA_DIR / "logs"
 BROWSER_PROFILE_DIR = DATA_DIR / "browser_profile" / "xiaohongshu"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
+MOBILE_H5_DIST = ROOT / "mobile" / "dist" / "build" / "h5"
 for _d in (DB_PATH.parent, PROJECTS_DIR, ASSETS_DIR, LOGS_DIR, BROWSER_PROFILE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 

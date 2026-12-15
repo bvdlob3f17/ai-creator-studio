@@ -246,7 +246,13 @@ def _extract_bearer_or_cookie(request: Request, cookie_name: str) -> str:
     auth_hdr = request.headers.get("authorization") or ""
     if auth_hdr.lower().startswith("bearer "):
         return auth_hdr[7:].strip()
-    return (request.cookies.get(cookie_name) or "").strip()
+    cookie_val = (request.cookies.get(cookie_name) or "").strip()
+    if cookie_val:
+        return cookie_val
+    # Allow ?token=<jwt> on GET /media/* so Mini Program & App <image>/<video> tags can load protected assets
+    if cookie_name == ACCESS_COOKIE and request.method == "GET" and request.url.path.startswith("/media/"):
+        return (request.query_params.get("token") or "").strip()
+    return ""
 
 
 def get_request_user(request: Request) -> dict | None:

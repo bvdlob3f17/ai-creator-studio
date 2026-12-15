@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.core import auth
-from backend.core.config import setup_logging, FRONTEND_DIST, PROJECTS_DIR, ASSETS_DIR, redact
+from backend.core.config import setup_logging, FRONTEND_DIST, MOBILE_H5_DIST, PROJECTS_DIR, ASSETS_DIR, redact
 from backend.database.session import init_db
 from backend.workflows import scheduler as sch
 
@@ -31,7 +31,12 @@ async def lifespan(app: FastAPI):
         pass
 
 
-_DEFAULT_CORS = ["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:8000", "http://localhost:8000"]
+_DEFAULT_CORS = [
+    "http://127.0.0.1:5173", "http://localhost:5173",
+    "http://127.0.0.1:5174", "http://localhost:5174",
+    "http://127.0.0.1:8000", "http://localhost:8000",
+    "http://127.0.0.1:8080", "http://localhost:8080",
+]
 _ENV_CORS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 
 app = FastAPI(title="AI Creator Studio", version="1.0.0", lifespan=lifespan)
@@ -50,7 +55,7 @@ _AUTH_EXEMPT_PATHS = {
 @app.middleware("http")
 async def access_gate_middleware(request: Request, call_next):
     path = request.url.path
-    if auth.auth_enabled() and (path.startswith("/api/") or path.startswith("/media/")):
+    if request.method != "OPTIONS" and auth.auth_enabled() and (path.startswith("/api/") or path.startswith("/media/")):
         if path not in _AUTH_EXEMPT_PATHS:
             user = auth.get_request_user(request)
             if not user:
@@ -77,6 +82,18 @@ for r in (auth.router, dashboard.router, intelligence.router, topics.router, art
 
 app.mount("/media/projects", StaticFiles(directory=PROJECTS_DIR), name="media_projects")
 app.mount("/media/assets", StaticFiles(directory=ASSETS_DIR), name="media_assets")
+
+if MOBILE_H5_DIST.exists():
+    @app.get("/m")
+    @app.get("/m/{sub_path:path}")
+    async def mobile_h5_spa(sub_path: str = ""):
+        f = MOBILE_H5_DIST / sub_path
+        if sub_path and f.is_file():
+            return FileResponse(f)
+        return FileResponse(
+            MOBILE_H5_DIST / "index.html",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+        )
 
 if FRONTEND_DIST.exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="fe_assets")

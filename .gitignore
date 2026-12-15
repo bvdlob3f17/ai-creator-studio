@@ -21,6 +21,9 @@ frontend/dist/
 desktop/node_modules/
 desktop/release/
 desktop/dist/
+mobile/node_modules/
+mobile/dist/
+mobile/unpackage/
 
 # Media & OS files
 *.mp4
