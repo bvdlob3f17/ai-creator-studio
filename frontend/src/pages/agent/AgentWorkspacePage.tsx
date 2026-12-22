@@ -129,6 +129,7 @@ export default function AgentWorkspacePage() {
   const [livePlan, setLivePlan] = useState<PlanStep[]>([])
   const [liveEvents, setLiveEvents] = useState<any[]>([])
   const [liveText, setLiveText] = useState('')
+  const [pendingUserMsg, setPendingUserMsg] = useState<{ content: string; created_at: string } | null>(null)
   const [planBannerOpen, setPlanBannerOpen] = useState(false)
   const [rightTab, setRightTab] = useState<'plan' | 'artifacts' | 'trace'>('plan')
   const [traceFilter, setTraceFilter] = useState<'all' | 'tool' | 'thinking' | 'plan' | 'error'>('all')
@@ -137,7 +138,7 @@ export default function AgentWorkspacePage() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [detail?.messages?.length, liveText, liveEvents.length])
+  }, [detail?.messages?.length, pendingUserMsg?.content, liveText, liveEvents.length])
 
   useEffect(() => {
     if (!streaming) {
@@ -169,9 +170,8 @@ export default function AgentWorkspacePage() {
   const sendMessage = async (text: string, playbook = '') => {
     const q = text.trim()
     if (!q || streaming) return
-    let targetSid = activeSid
-    if (!targetSid) targetSid = await createSession(q.slice(0, 24))
     setPrompt('')
+    setPendingUserMsg({ content: q, created_at: new Date().toISOString() })
     setStreaming(true)
     setLivePhase({ phase: 'planning', label: '初始化任务规划' })
     setLivePlan([])
@@ -180,7 +180,9 @@ export default function AgentWorkspacePage() {
     setRightTab('plan')
     setPlanBannerOpen(true)
 
+    let targetSid = activeSid
     try {
+      if (!targetSid) targetSid = await createSession(q.slice(0, 24))
       const token = authStorage.getToken()
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
@@ -240,12 +242,17 @@ export default function AgentWorkspacePage() {
         }
       }
       await refetchDetail()
+      setPendingUserMsg(null)
       refetchList()
       qc.invalidateQueries({ queryKey: ['articles'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
     } catch (e: any) {
+      if (targetSid) {
+        await refetchDetail().catch(() => {})
+      }
       toast(`Agent 执行失败：${e.message}`, 'err')
     } finally {
+      setPendingUserMsg(null)
       setStreaming(false)
       setLivePhase(null)
       setLivePlan([])
@@ -671,7 +678,7 @@ export default function AgentWorkspacePage() {
 
         {/* Conversation Stream */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {!activeSid && !streaming ? (
+          {!activeSid && !streaming && !pendingUserMsg ? (
             <div className="py-6 space-y-5">
               <Empty
                 icon={<Bot className="w-6 h-6" />}
@@ -696,7 +703,7 @@ export default function AgentWorkspacePage() {
                 ))}
               </div>
             </div>
-          ) : isLoading ? <Loading /> : (
+          ) : isLoading && !streaming && !pendingUserMsg ? <Loading /> : (
             <>
               {msgs.map((m: any) => (
                 <div key={m.id} className={cn('space-y-2', m.role === 'user' ? 'flex flex-col items-end' : '')}>
@@ -773,6 +780,20 @@ export default function AgentWorkspacePage() {
                   )}
                 </div>
               ))}
+
+              {pendingUserMsg && (
+                <div data-testid="agent-pending-user-msg" className="space-y-2 flex flex-col items-end">
+                  <div className="max-w-[85%] space-y-1">
+                    <div className="rounded-2xl rounded-tr-sm bg-brand text-white px-4 py-2.5 text-[13px] whitespace-pre-wrap shadow-sm">
+                      {pendingUserMsg.content}
+                    </div>
+                    <div className="flex justify-end items-center gap-2 text-[10.5px] text-sub pr-1">
+                      <span>刚刚</span>
+                      <button type="button" onClick={() => copyText(pendingUserMsg.content)} className="hover:text-brand">复制</button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {streaming && (
                 <div className="space-y-2">
