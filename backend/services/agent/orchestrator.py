@@ -124,6 +124,7 @@ def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel:
     artifacts: dict = {}
     plan_steps: list[dict] = []
     new_cli_sid = cli_sid
+    actual_engine = engine
     final_status = "done"
 
     def record(ev: dict) -> dict:
@@ -185,40 +186,12 @@ def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel:
             yield update_plan("s2", "running", "正在分析任务目标")
             yield emit_phase("executing", "正在执行智能体任务")
 
-            if engine in ("claude_cli", "codex_cli", "custom_cli"):
-                skey = f"agent-{session_id}"
-                for ev in cli.stream_cli_agent(skey, engine, prompt, system=sys_prompt, cwd=cwd, permission_mode=perm, cli_session_id=cli_sid):
-                    et = ev["type"]
-                    if et == "session" and ev.get("cli_session_id"):
-                        new_cli_sid = ev["cli_session_id"]
-                    elif et == "thinking":
-                        if not s2_done:
-                            yield update_plan("s2", "running", (ev.get("text") or "推理规划中")[:64])
-                    elif et in ("tool_call", "tool_result"):
-                        if not s2_done:
-                            s2_done = True
-                            yield update_plan("s2", "done", "规划完成", int((time.time() - s2_t0) * 1000))
-                        if not s3_started:
-                            s3_started = True
-                            s3_t0 = time.time()
-                        yield update_plan("s3", "running", f"{ev.get('name', 'tool')}: {(ev.get('input') or ev.get('output') or '')[:56]}")
-                    elif et == "text":
-                        if not s2_done:
-                            s2_done = True
-                            yield update_plan("s2", "done", "规划完成", int((time.time() - s2_t0) * 1000))
-                        if not s3_started:
-                            s3_started = True
-                            s3_t0 = time.time()
-                            yield update_plan("s3", "running", "正在流式输出内容")
-                        if ev.get("final") and text_parts:
-                            continue
-                        text_parts.append(ev.get("delta", ""))
-                    elif et == "error":
-                        final_status = "error"
-                    yield record(ev)
-            else:
-                yield update_plan("s2", "done", "上下文分析完成", int((time.time() - s2_t0) * 1000))
-                s2_done = True
+            def _run_http_llm() -> Iterator[dict]:
+                nonlocal s2_done, s3_started, s3_t0, final_status, actual_engine
+                actual_engine = "http_llm"
+                if not s2_done:
+                    s2_done = True
+                    yield update_plan("s2", "done", "上下文分析完成", int((time.time() - s2_t0) * 1000))
                 s3_started = True
                 s3_t0 = time.time()
                 yield update_plan("s3", "running", "正在调用 HTTP 大模型")
@@ -231,6 +204,69 @@ def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel:
                 except Exception as e:
                     final_status = "error"
                     yield record({"type": "error", "message": redact(str(e))})
+
+            if engine in ("claude_cli", "codex_cli", "custom_cli"):
+                reachable, warn_msg = cli.check_cli_endpoint(engine)
+                if not reachable:
+                    if llm.llm_available():
+                        yield record({"type": "status", "message": f"检测到 {warn_msg}，已自动切换至已配置的 HTTP 大模型继续执行"})
+                        yield from _run_http_llm()
+                    else:
+                        final_status = "error"
+                        yield record({
+                            "type": "error",
+                            "message": f"{warn_msg}。请先启动对应本地代理，或在「系统设置 → 模型配置」配置可用的 HTTP 大模型后重试。",
+                        })
+                else:
+                    skey = f"agent-{session_id}"
+                    cli_error_msg = ""
+                    for ev in cli.stream_cli_agent(skey, engine, prompt, system=sys_prompt, cwd=cwd, permission_mode=perm, cli_session_id=cli_sid):
+                        et = ev["type"]
+                        if et == "session" and ev.get("cli_session_id"):
+                            new_cli_sid = ev["cli_session_id"]
+                        elif et == "thinking":
+                            if not s2_done:
+                                yield update_plan("s2", "running", (ev.get("text") or "推理规划中")[:64])
+                        elif et in ("tool_call", "tool_result"):
+                            if not s2_done:
+                                s2_done = True
+                                yield update_plan("s2", "done", "规划完成", int((time.time() - s2_t0) * 1000))
+                            if not s3_started:
+                                s3_started = True
+                                s3_t0 = time.time()
+                            yield update_plan("s3", "running", f"{ev.get('name', 'tool')}: {(ev.get('input') or ev.get('output') or '')[:56]}")
+                        elif et == "text":
+                            if not s2_done:
+                                s2_done = True
+                                yield update_plan("s2", "done", "规划完成", int((time.time() - s2_t0) * 1000))
+                            if not s3_started:
+                                s3_started = True
+                                s3_t0 = time.time()
+                                yield update_plan("s3", "running", "正在流式输出内容")
+                            if ev.get("final") and text_parts:
+                                continue
+                            text_parts.append(ev.get("delta", ""))
+                        elif et == "error":
+                            cli_error_msg = ev.get("message") or "CLI 执行错误"
+                            continue
+                        yield record(ev)
+
+                    if cli_error_msg:
+                        if "".join(text_parts).strip().startswith("API Error:"):
+                            text_parts.clear()
+                        if (
+                            not text_parts
+                            and any(tok in cli_error_msg for tok in ("ECONNREFUSED", "Connection refused", "连接被拒绝"))
+                            and llm.llm_available()
+                        ):
+                            yield record({"type": "status", "message": f"{engine} 连接被拒绝，已自动回退至 HTTP 大模型重试..."})
+                            final_status = "done"
+                            yield from _run_http_llm()
+                        else:
+                            final_status = "error"
+                            yield record({"type": "error", "message": cli_error_msg})
+            else:
+                yield from _run_http_llm()
 
             if final_status == "error":
                 yield update_plan("s3", "error", "执行异常中断", int((time.time() - s3_t0) * 1000))
@@ -249,7 +285,7 @@ def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel:
     finally:
         dur = int((time.time() - t0) * 1000)
         full_text = "".join(text_parts).strip()
-        if full_text and "deliverable" not in artifacts:
+        if final_status != "error" and full_text and "deliverable" not in artifacts:
             artifacts["deliverable"] = _extract_deliverable(full_text)
         if final_status != "error" and plan_steps:
             last_step = plan_steps[-1]
@@ -268,6 +304,7 @@ def stream_turn(session_id: int, prompt: str, playbook: str = "", include_intel:
             msg = db.get(AgentMessage, asst_id)
             if msg:
                 msg.content = full_text
+                msg.engine = actual_engine
                 msg.events = events[:100]
                 msg.artifacts = artifacts
                 msg.duration_ms = dur

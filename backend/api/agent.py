@@ -46,6 +46,18 @@ def _msg_dict(m: AgentMessage) -> dict:
     }
 
 
+def _pick_default_engine(clis: list[dict] | None = None) -> str:
+    from backend.providers import llm_provider as llm
+    items = clis if clis is not None else cli.detect_cli_engines()
+    ready = next((c["provider"] for c in items if c.get("ready")), None)
+    if ready:
+        return ready
+    if llm.llm_available():
+        return "http_llm"
+    avail = next((c["provider"] for c in items if c.get("available")), None)
+    return avail or "http_llm"
+
+
 @router.get("/engines")
 def engines():
     from backend.providers import llm_provider as llm
@@ -54,7 +66,7 @@ def engines():
     return {
         "cli_engines": clis,
         "http_llm": {"name": http_cfg["name"], "available": llm.llm_available()} if http_cfg else None,
-        "default_engine": next((c["provider"] for c in clis if c["available"]), "http_llm"),
+        "default_engine": _pick_default_engine(clis),
     }
 
 
@@ -110,7 +122,7 @@ class SessionCreate(BaseModel):
 
 @router.post("/sessions")
 def create_session(req: SessionCreate, db: Session = Depends(get_db)):
-    eng = req.engine or next((c["provider"] for c in cli.detect_cli_engines() if c["available"]), "http_llm")
+    eng = req.engine or _pick_default_engine()
     s = AgentSession(title=req.title or "新建 Agent 任务", engine=eng, workspace_dir=req.workspace_dir or str(ROOT), permission_mode=req.permission_mode)
     db.add(s)
     db.commit()

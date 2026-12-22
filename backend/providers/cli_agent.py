@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlparse
 
 from backend.core.config import ROOT, redact
 
@@ -50,14 +52,81 @@ def _cli_version(exe: str) -> str:
         return ""
 
 
+def _parse_local_host_port(url: str) -> tuple[str, int] | None:
+    raw = (url or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return None
+    host = (parsed.hostname or "").lower()
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        return None
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return host, port
+
+
+def _tcp_reachable(host: str, port: int, timeout: float = 0.25) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _read_claude_settings_env() -> dict[str, str]:
+    settings_path = Path.home() / ".claude" / "settings.json"
+    try:
+        data = json.loads(settings_path.read_text(encoding="utf-8"))
+        env = data.get("env")
+        if isinstance(env, dict):
+            return {str(k): str(v) for k, v in env.items() if v is not None and str(v).strip()}
+    except Exception:
+        pass
+    return {}
+
+
+def check_cli_endpoint(provider: str) -> tuple[bool, str]:
+    if provider == "claude_cli":
+        settings_env = _read_claude_settings_env()
+        base_url = os.environ.get("ANTHROPIC_BASE_URL") or settings_env.get("ANTHROPIC_BASE_URL") or ""
+        local_ep = _parse_local_host_port(base_url)
+        if local_ep and not _tcp_reachable(*local_ep):
+            host, port = local_ep
+            return False, f"Claude CLI 本地代理 {base_url} 未运行（端口 {port} 拒绝连接）"
+        for key in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
+            proxy_url = settings_env.get(key) or ""
+            proxy_ep = _parse_local_host_port(proxy_url)
+            if proxy_ep and not _tcp_reachable(*proxy_ep):
+                host, port = proxy_ep
+                return False, f"Claude CLI 代理 {key}={proxy_url} 未运行（端口 {port} 拒绝连接）"
+    elif provider == "codex_cli":
+        base_url = os.environ.get("OPENAI_BASE_URL") or ""
+        local_ep = _parse_local_host_port(base_url)
+        if local_ep and not _tcp_reachable(*local_ep):
+            host, port = local_ep
+            return False, f"Codex CLI 本地接口 {base_url} 未运行（端口 {port} 拒绝连接）"
+    return True, ""
+
+
 def detect_cli_engines() -> list[dict]:
     out = []
     for prov, name in (("claude_cli", "Claude Code CLI"), ("codex_cli", "Codex CLI")):
         exe = find_cli(prov)
+        if exe:
+            reachable, warning = check_cli_endpoint(prov)
+        else:
+            reachable, warning = False, ""
         out.append({
             "provider": prov,
             "name": name,
             "available": bool(exe),
+            "reachable": reachable,
+            "ready": bool(exe) and reachable,
+            "warning": warning,
             "path": exe or "",
             "version": _cli_version(exe) if exe else "",
         })
@@ -87,6 +156,13 @@ def _clean_env() -> dict[str, str]:
     e = os.environ.copy()
     e["PYTHONIOENCODING"] = "utf-8"
     e.pop("CLAUDECODE", None)  # allow nested claude invocation if launched from inside claude
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        val = e.get(k)
+        if not val:
+            continue
+        local_ep = _parse_local_host_port(val)
+        if local_ep and not _tcp_reachable(*local_ep):
+            e.pop(k, None)
     return e
 
 
@@ -95,6 +171,9 @@ def run_cli_prompt(provider: str, prompt: str, system: str = "", model: str = ""
     exe = find_cli(provider, cli_path)
     if not exe:
         raise CLIAgentError(f"未检测到 {provider} 可执行文件，请确认已安装或在设置中指定路径")
+    ok, warn = check_cli_endpoint(provider)
+    if not ok:
+        raise CLIAgentError(warn)
     workdir = cwd or str(ROOT)
 
     if provider == "claude_cli":
@@ -249,6 +328,7 @@ def _map_claude_event(ev: dict) -> list[dict]:
         out.append({"type": "session", "cli_session_id": ev["session_id"]})
     if t == "assistant":
         msg = ev.get("message") or {}
+        is_api_err = bool(ev.get("isApiErrorMessage") or ev.get("error"))
         for blk in msg.get("content") or []:
             bt = blk.get("type")
             if bt == "thinking":
@@ -256,7 +336,11 @@ def _map_claude_event(ev: dict) -> list[dict]:
             elif bt == "tool_use":
                 out.append({"type": "tool_call", "name": blk.get("name", "tool"), "input": str(blk.get("input", ""))[:260]})
             elif bt == "text" and blk.get("text"):
-                out.append({"type": "text", "delta": blk["text"]})
+                txt = str(blk["text"])
+                if is_api_err or (txt.startswith("API Error:") and ("ECONNREFUSED" in txt or "Connection refused" in txt)):
+                    out.append({"type": "error", "message": txt[:400]})
+                else:
+                    out.append({"type": "text", "delta": txt})
     elif t == "user":
         msg = ev.get("message") or {}
         for blk in msg.get("content") or []:
@@ -296,6 +380,9 @@ def test_cli_engine(provider: str, cli_path: str = "", model: str = "") -> tuple
     exe = find_cli(provider, cli_path)
     if not exe:
         return False, f"未在系统中找到 {provider} 可执行文件"
+    ok, warn = check_cli_endpoint(provider)
+    if not ok:
+        return False, warn
     ver = _cli_version(exe)
     try:
         out = run_cli_prompt(provider, "Reply with OK only.", model=model, cli_path=cli_path, timeout=45)

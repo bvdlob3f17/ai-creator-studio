@@ -313,9 +313,15 @@ export default function AgentWorkspacePage() {
 
   const taskStatusBadge = useMemo(() => {
     if (streaming) {
+      const shortMap: Record<string, string> = {
+        planning: '规划中',
+        executing: '执行中',
+        synthesizing: '整理中',
+      }
+      const shortLabel = (livePhase?.phase && shortMap[livePhase.phase]) || '执行中'
       return {
         tone: 'brand' as const,
-        text: `${livePhase?.label || '执行中'} · ${elapsedSec}s`,
+        text: `${shortLabel} · ${elapsedSec}s`,
         pulse: true,
       }
     }
@@ -328,6 +334,9 @@ export default function AgentWorkspacePage() {
     }
     return { tone: 'gray' as const, text: '空闲就绪', pulse: false }
   }, [streaming, livePhase, elapsedSec, lastAsstMsg, detail?.status])
+
+  const selectedEngineKey = detail?.engine || eng?.default_engine || 'http_llm'
+  const selectedCli = (eng?.cli_engines || []).find((c: any) => c.provider === selectedEngineKey)
 
   const groupedSessions = useMemo(() => {
     const buckets: Record<'今天' | '昨天' | '更早', any[]> = { '今天': [], '昨天': [], '更早': [] }
@@ -518,38 +527,55 @@ export default function AgentWorkspacePage() {
 
       {/* CENTER: Single-Row Control Bar + Plan Strip + Markdown Stream + Composer */}
       <Card className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        {/* Single-Row Enterprise Topbar */}
+        {/* Overlap-Proof Two-Row Enterprise Header */}
         <div
           data-testid="agent-topbar"
-          className="h-12 shrink-0 px-3 border-b border-line flex items-center justify-between gap-2 flex-nowrap overflow-hidden"
+          className="shrink-0 border-b border-line bg-card"
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setLeftCollapsed(!leftCollapsed)}
-              title={leftCollapsed ? '展开历史会话栏' : '收起历史会话栏'}
-              className="icon-btn !w-8 !h-8 shrink-0"
-            >
-              {leftCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-            </button>
-            <Bot className="w-4 h-4 text-brand shrink-0" />
-            <span className="font-semibold text-[13px] truncate" title={detail?.title || 'AI 智能体工作台'}>
-              {detail?.title || 'AI 智能体工作台'}
-            </span>
-            <span data-testid="agent-task-status" className="shrink-0">
-              <Badge
-                tone={taskStatusBadge.tone}
-                className={cn('whitespace-nowrap', taskStatusBadge.pulse && 'animate-pulse')}
+          {/* Row 1: Title & Live Status */}
+          <div className="h-10 px-3 flex items-center justify-between gap-2 overflow-hidden">
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setLeftCollapsed(!leftCollapsed)}
+                title={leftCollapsed ? '展开历史会话栏' : '收起历史会话栏'}
+                className="icon-btn !w-7 !h-7 shrink-0"
               >
-                {taskStatusBadge.text}
-              </Badge>
-            </span>
+                {leftCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              </button>
+              <Bot className="w-4 h-4 text-brand shrink-0" />
+              <span className="font-semibold text-[13px] truncate min-w-0" title={detail?.title || 'AI 智能体工作台'}>
+                {detail?.title || 'AI 智能体工作台'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span data-testid="agent-task-status" className="shrink-0">
+                <Badge
+                  tone={taskStatusBadge.tone}
+                  className={cn('whitespace-nowrap', taskStatusBadge.pulse && 'animate-pulse')}
+                >
+                  {taskStatusBadge.text}
+                </Badge>
+              </span>
+              <button
+                type="button"
+                data-testid="agent-toggle-inspector"
+                onClick={() => setRightCollapsed(!rightCollapsed)}
+                title={rightCollapsed ? '展开任务规划与产物面板' : '收起右侧面板'}
+                className="icon-btn !w-7 !h-7 shrink-0"
+              >
+                {rightCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
+          {/* Row 2: Engine, Workspace & Permission Controls */}
+          <div className="px-3 py-1.5 border-t border-line/60 bg-soft/30 flex items-center gap-2 overflow-hidden">
             <select
-              className="input !h-8 !w-[122px] xl:!w-[144px] !px-2 text-[11.5px] shrink-0"
-              value={detail?.engine || eng?.default_engine || 'claude_cli'}
+              className="input !h-7 flex-1 min-w-[120px] max-w-[230px] !px-2 text-[11.5px]"
+              value={selectedEngineKey}
+              title={selectedCli?.warning || ''}
               onChange={async (e) => {
                 if (activeSid) {
                   await api.patch(`/api/agent/sessions/${activeSid}`, { engine: e.target.value })
@@ -560,22 +586,30 @@ export default function AgentWorkspacePage() {
             >
               {(eng?.cli_engines || []).map((c: any) => (
                 <option key={c.provider} value={c.provider} disabled={!c.available}>
-                  {c.name} {c.available ? '✓' : '(未装)'}
+                  {c.name} {!c.available ? '(未装)' : c.reachable === false ? '(代理离线·自动回退)' : '✓'}
                 </option>
               ))}
               <option value="http_llm">HTTP 大模型 ({eng?.http_llm?.name || 'API'})</option>
             </select>
+            {selectedCli?.reachable === false && (
+              <span
+                className="shrink-0 text-amber-500 inline-flex items-center"
+                title={selectedCli.warning || '本地代理离线，执行时将自动回退至 HTTP 大模型'}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+              </span>
+            )}
             <button
               type="button"
               onClick={pickDir}
-              className="btn-outline !h-8 !px-2 text-[11.5px] max-w-[92px] xl:max-w-[124px] shrink-0"
+              className="btn-outline !h-7 !px-2 text-[11.5px] min-w-0 max-w-[150px] shrink"
               title={detail?.workspace_dir}
             >
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{detail?.workspace_dir?.split(/[/\\]/).pop() || '工作区'}</span>
             </button>
             <select
-              className="input !h-8 !w-[82px] xl:!w-[92px] !px-2 text-[11.5px] shrink-0"
+              className="input !h-7 !w-[88px] !px-2 text-[11.5px] shrink-0"
               value={detail?.permission_mode || 'safe_readonly'}
               onChange={async (e) => {
                 if (activeSid) {
@@ -587,15 +621,6 @@ export default function AgentWorkspacePage() {
               <option value="safe_readonly">只读安全</option>
               <option value="workspace_write">工作区可写</option>
             </select>
-            <button
-              type="button"
-              data-testid="agent-toggle-inspector"
-              onClick={() => setRightCollapsed(!rightCollapsed)}
-              title={rightCollapsed ? '展开任务规划与产物面板' : '收起右侧面板'}
-              className="icon-btn !w-8 !h-8 shrink-0"
-            >
-              {rightCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
-            </button>
           </div>
         </div>
 
@@ -688,12 +713,17 @@ export default function AgentWorkspacePage() {
                   ) : (
                     <div className="space-y-2">
                       <StepEvents events={m.events} />
-                      <div className="rounded-2xl border border-line bg-card p-4 shadow-sm">
+                      <div className={cn(
+                        'rounded-2xl border p-4 shadow-sm',
+                        m.status === 'error' ? 'border-risk/40 bg-risk/5' : 'border-line bg-card',
+                      )}>
                         {m.content ? (
                           <MarkdownRenderer content={m.content} />
                         ) : (
-                          <div className="text-[13px] text-sub">
-                            {m.status === 'error' ? '执行出错，请展开上方步骤或右侧「执行追踪」查看详情。' : '…'}
+                          <div className={cn('text-[13px]', m.status === 'error' ? 'text-risk' : 'text-sub')}>
+                            {m.status === 'error'
+                              ? ([...(m.events || [])].reverse().find((ev: any) => ev.type === 'error')?.message || '执行出错，请展开上方步骤或右侧「执行追踪」查看详情。')
+                              : '…'}
                           </div>
                         )}
                       </div>
@@ -710,7 +740,7 @@ export default function AgentWorkspacePage() {
                               <Copy className="w-3 h-3" />复制正文
                             </button>
                           )}
-                          {m.content && !m.artifacts?.article_id && (
+                          {m.status !== 'error' && m.content && !m.artifacts?.article_id && (
                             <>
                               <button
                                 type="button"
@@ -728,7 +758,7 @@ export default function AgentWorkspacePage() {
                               </button>
                             </>
                           )}
-                          {(m.artifacts?.article_id || m.artifacts?.deliverable) && (
+                          {m.status !== 'error' && (m.artifacts?.article_id || m.artifacts?.deliverable) && (
                             <button
                               type="button"
                               onClick={() => { setRightCollapsed(false); setRightTab('artifacts') }}
