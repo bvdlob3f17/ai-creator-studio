@@ -39,10 +39,10 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const heroImgRef = useRef<HTMLDivElement>(null)
   const rightPaneRef = useRef<HTMLDivElement>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['auth-status'],
     queryFn: () => api.get('/api/auth/status'),
-    retry: false,
+    retry: 1,
   })
 
   useEffect(() => {
@@ -68,7 +68,33 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     )
   }
 
-  if (!data?.enabled || (data?.authenticated && !unlocked)) {
+  if (isError || !data) {
+    return (
+      <div className="h-screen w-screen flex flex-col bg-[#090B1A] text-white">
+        <TitleBar />
+        <div className="flex-1 grid place-items-center p-6">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-white/[0.06] backdrop-blur-xl p-6 text-center space-y-4">
+            <BrandLogo size={44} className="mx-auto" />
+            <div className="space-y-1.5">
+              <div className="text-[17px] font-bold">无法连接到工作台服务</div>
+              <div className="text-[13px] text-white/65 leading-relaxed">
+                {(error as any)?.message || '网络请求失败，请检查网络连接或稍后重试。'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="w-full h-10 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 text-white font-semibold text-[13px] transition"
+            >
+              重新连接
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!data.enabled || (data.authenticated && !unlocked)) {
     return <>{children}</>
   }
 

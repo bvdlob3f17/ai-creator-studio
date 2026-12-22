@@ -37,6 +37,9 @@ _DEFAULT_CORS = [
     "http://127.0.0.1:8000", "http://localhost:8000",
     "http://127.0.0.1:8080", "http://localhost:8080",
 ]
+_RAILWAY_DOMAIN = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+if _RAILWAY_DOMAIN:
+    _DEFAULT_CORS.append(f"https://{_RAILWAY_DOMAIN}")
 _ENV_CORS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 
 app = FastAPI(title="AI Creator Studio", version="1.0.0", lifespan=lifespan)

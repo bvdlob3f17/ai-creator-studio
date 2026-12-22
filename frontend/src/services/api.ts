@@ -26,6 +26,16 @@ export const authStorage = {
   },
 }
 
+/** Append ?token=<jwt> to relative /media/* or /api/* URLs so strict mobile browsers & WebViews can load assets without cookies. */
+export function withAuthToken(url?: string | null): string {
+  if (!url) return ''
+  const token = authStorage.getToken()
+  if (!token) return url
+  if (!url.startsWith('/media/') && !url.startsWith('/api/')) return url
+  if (url.includes('token=')) return url
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+}
+
 export class ApiError extends Error {
   status: number
   constructor(msg: string, status: number) { super(msg); this.status = status }

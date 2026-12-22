@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Wand2, RefreshCw, Download, Archive, ArrowUp, ArrowDown, Plus, Trash2, Upload, Send, Image as ImgIcon } from 'lucide-react'
-import { api } from '../../services/api'
+import { api, withAuthToken } from '../../services/api'
 import { useUI } from '../../stores/ui'
 import { Badge, Card, ConfirmModal, Empty, Loading, ModeBadge, Spinner, cn } from '../../components/ui'
 import PhonePreview from '../../components/PhonePreview'
@@ -116,7 +116,7 @@ export default function VisualStudioPage() {
   }
 
   if (!aid) return <Card className="p-10"><Empty title="暂无作品" desc="请先在「AI 创作中心」创建一篇作品。" /></Card>
-  const imgUrls = slides.filter((s: any) => s.url).map((s: any) => s.url)
+  const imgUrls = slides.filter((s: any) => s.url).map((s: any) => withAuthToken(s.url))
 
   return (
     <div className="space-y-4">
@@ -145,7 +145,7 @@ export default function VisualStudioPage() {
           )}
           <button className="btn-primary" onClick={generateAll}><Wand2 className="w-4 h-4" />{slides.length ? '重新生成整组' : '一键生成图文'}</button>
           <div className="ml-auto flex items-center gap-2">
-            {slides.length > 0 && <a href={`/api/visuals/articles/${aid}/export-zip`} className="btn-outline"><Archive className="w-4 h-4" />批量导出 ZIP</a>}
+            {slides.length > 0 && <a href={withAuthToken(`/api/visuals/articles/${aid}/export-zip`)} className="btn-outline"><Archive className="w-4 h-4" />批量导出 ZIP</a>}
             <button className="btn-coral" onClick={() => nav(`/publishing?article=${aid}`)}><Send className="w-4 h-4" />前往发布工作台</button>
           </div>
         </div>
@@ -183,7 +183,7 @@ export default function VisualStudioPage() {
               {slides.map((s: any, i: number) => (
                 <div key={s.id} onClick={() => setIdx(i)} className={cn('rounded-xl border p-1.5 cursor-pointer transition relative', i === idx ? 'border-brand ring-2 ring-brand/20' : 'border-line hover:border-brand/40')}>
                   <div className="bg-soft rounded-lg overflow-hidden" style={{ aspectRatio: '3/4' }}>
-                    {s.url ? <img src={s.url} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full grid place-items-center text-[11px] text-risk p-1">{s.status}</div>}
+                    {s.url ? <img src={withAuthToken(s.url)} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full grid place-items-center text-[11px] text-risk p-1">{s.status}</div>}
                   </div>
                   <div className="flex items-center justify-between mt-1 px-0.5 text-[11px]">
                     <span className="truncate font-medium">{i + 1}. {s.role_name}</span>
@@ -203,7 +203,7 @@ export default function VisualStudioPage() {
               <span>小红书手机预览 · {cur?.width}×{cur?.height}</span>
               <div className="flex items-center gap-1.5">
                 <ModeBadge mode={cur?.bg_mode} kind="bg" />
-                {cur?.url && <a href={`/api/visuals/images/${cur.id}/download`} className="btn-outline !h-7 text-[12px]"><Download className="w-3.5 h-3.5" />下载单张</a>}
+                {cur?.url && <a href={withAuthToken(`/api/visuals/images/${cur.id}/download`)} className="btn-outline !h-7 text-[12px]"><Download className="w-3.5 h-3.5" />下载单张</a>}
               </div>
             </div>
             <PhonePreview title={art?.title || ''} body={art?.body || ''} hashtags={art?.hashtags || []} images={imgUrls} index={idx} onIndex={setIdx} />

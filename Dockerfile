@@ -1,16 +1,16 @@
 # Stage 1: Build React + Vite frontend
-FROM node:20-alpine AS fe-build
+FROM node:20-slim AS fe-build
 WORKDIR /fe
-COPY frontend/package*.json ./
-RUN npm ci || npm install
+COPY frontend/package.json ./
+RUN npm install --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
 # Stage 1b: Build UniApp Mobile H5 (/m/)
-FROM node:20-alpine AS mobile-build
+FROM node:20-slim AS mobile-build
 WORKDIR /mob
-COPY mobile/package*.json ./
-RUN npm install --legacy-peer-deps
+COPY mobile/package.json ./
+RUN npm install --legacy-peer-deps --no-audit --no-fund
 COPY mobile/ ./
 RUN npm run build:h5
 

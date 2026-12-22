@@ -242,6 +242,15 @@ def decode_jwt(token: str, expected_type: str = "access") -> dict | None:
         return None
 
 
+def _is_https(request: Request | None) -> bool:
+    if not request:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto:
+        return proto == "https"
+    return (request.url.scheme or "").lower() == "https"
+
+
 def _extract_bearer_or_cookie(request: Request, cookie_name: str) -> str:
     auth_hdr = request.headers.get("authorization") or ""
     if auth_hdr.lower().startswith("bearer "):
@@ -249,8 +258,11 @@ def _extract_bearer_or_cookie(request: Request, cookie_name: str) -> str:
     cookie_val = (request.cookies.get(cookie_name) or "").strip()
     if cookie_val:
         return cookie_val
-    # Allow ?token=<jwt> on GET /media/* so Mini Program & App <image>/<video> tags can load protected assets
-    if cookie_name == ACCESS_COOKIE and request.method == "GET" and request.url.path.startswith("/media/"):
+    # Allow ?token=<jwt> on GET /media/* and visual download/export routes so Mini Program, App & strict mobile browsers can load assets
+    p = request.url.path
+    if cookie_name == ACCESS_COOKIE and request.method == "GET" and (
+        p.startswith("/media/") or (p.startswith("/api/visuals/") and (p.endswith("/download") or p.endswith("/export-zip")))
+    ):
         return (request.query_params.get("token") or "").strip()
     return ""
 
@@ -279,12 +291,14 @@ def _set_auth_cookies(
     access_token: str,
     refresh_token: str | None = None,
     remember_me: bool = True,
+    secure: bool = False,
 ) -> None:
     response.set_cookie(
         key=ACCESS_COOKIE,
         value=access_token,
         httponly=True,
         samesite="lax",
+        secure=secure,
         max_age=ACCESS_TTL_SEC,
         path="/",
     )
@@ -294,6 +308,7 @@ def _set_auth_cookies(
             "value": refresh_token,
             "httponly": True,
             "samesite": "lax",
+            "secure": secure,
             "path": "/",
         }
         if remember_me:
@@ -367,7 +382,7 @@ def register(req: RegisterReq, request: Request, response: Response):
         ref = create_refresh_token(u, secret=secret)
         _record_refresh_token(db, u.id, ref, request)
 
-    _set_auth_cookies(response, acc, ref, remember_me=req.remember_me)
+    _set_auth_cookies(response, acc, ref, remember_me=req.remember_me, secure=_is_https(request))
     return {
         "ok": True,
         "access_token": acc,
@@ -413,7 +428,7 @@ def login(req: LoginReq, request: Request, response: Response):
         ref = create_refresh_token(u, secret=secret)
         _record_refresh_token(db, u.id, ref, request)
 
-    _set_auth_cookies(response, acc, ref, remember_me=req.remember_me)
+    _set_auth_cookies(response, acc, ref, remember_me=req.remember_me, secure=_is_https(request))
     return {
         "ok": True,
         "access_token": acc,
@@ -458,7 +473,7 @@ def refresh(request: Request, response: Response, req: RefreshReq | None = None)
         new_ref = create_refresh_token(u, secret=secret)
         _record_refresh_token(db, u.id, new_ref, request)
 
-    _set_auth_cookies(response, acc, new_ref)
+    _set_auth_cookies(response, acc, new_ref, secure=_is_https(request))
     return {
         "ok": True,
         "access_token": acc,
@@ -526,7 +541,7 @@ def update_me(request: Request, response: Response, req: UpdateMeReq):
         ud = _user_dict(u)
 
     if new_acc and new_ref:
-        _set_auth_cookies(response, new_acc, new_ref)
+        _set_auth_cookies(response, new_acc, new_ref, secure=_is_https(request))
         return {**ud, "access_token": new_acc, "refresh_token": new_ref}
     return ud
 
